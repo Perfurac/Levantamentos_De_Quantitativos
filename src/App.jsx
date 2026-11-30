@@ -7,7 +7,7 @@ import {
 } from "firebase/firestore";
 import {
   Plus, Search, Pencil, Trash2, LogOut, Users, History, X, Check, CheckCircle2,
-  XCircle, Clock, FileText, BarChart3, Eye, EyeOff, MapPin, Calendar, User, Lock, HardHat, AlertTriangle, Send, Trophy,
+  XCircle, Clock, FileText, BarChart3, Eye, EyeOff, FileDown, MapPin, Calendar, User, Lock, HardHat, AlertTriangle, Send, Trophy,
 } from "lucide-react";
 
 /* ───────────── Firebase ───────────── */
@@ -487,6 +487,103 @@ function Card({ l, onView, onEdit, onDelete }) {
   );
 }
 
+/* ───────────── Relatório mensal em PDF ───────────── */
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+function gerarRelatorio({ mes, itens, usuario }) {
+  const [ano, m] = mes.split("-");
+  const periodo = `${MESES[Number(m) - 1]} de ${ano}`;
+  const total = itens.length;
+  const aprov = itens.filter((l) => l.status === "Aprovado").length;
+  const reprov = itens.filter((l) => l.status === "Reprovado").length;
+  const analise = total - aprov - reprov;
+  const precif = itens.filter((l) => l.precificacao).length;
+  const taxa = aprov + reprov ? Math.round((aprov / (aprov + reprov)) * 100) : 0;
+
+  const stats = {};
+  itens.forEach((l) => l.servicos.forEach((sv) => {
+    const st = (stats[sv] = stats[sv] || { cot: 0, apr: 0 });
+    st.cot++;
+    if (l.status === "Aprovado" && (l.tipoAprovacao === "parcial" ? l.aprovados?.includes(sv) : true)) st.apr++;
+  }));
+  const rank = Object.entries(stats).sort((a, b) => b[1].cot - a[1].cot || a[0].localeCompare(b[0]));
+  const max = rank[0]?.[1].cot || 1;
+
+  const cor = { "Em Análise": "background:#facc15;color:#111", Aprovado: "background:#15803d;color:#fff", Reprovado: "background:#af1e24;color:#fff" };
+  const ordenados = [...itens].sort((a, b) => String(a.numero).localeCompare(String(b.numero), "pt-BR", { numeric: true }));
+
+  const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Relatorio-Perfurac-${ano}-${m}</title>
+<style>
+@page{size:A4;margin:14mm 12mm 16mm}
+*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body{font-family:Arial,Helvetica,sans-serif;color:#111;font-size:11px;margin:0}
+.top{display:flex;align-items:center;justify-content:space-between;border-bottom:3px solid #af1e24;padding-bottom:10px}
+.top img{height:64px}
+.top .t{text-align:right}
+.top h1{margin:0;font-size:20px;color:#111}
+.top .p{margin-top:4px;font-size:15px;font-weight:700;color:#af1e24}
+.top .g{margin-top:3px;font-size:10px;color:#6b7280}
+h2{font-size:13px;margin:20px 0 8px;padding-left:8px;border-left:4px solid #af1e24;text-transform:uppercase;letter-spacing:.5px}
+.kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-top:14px}
+.k{border:1px solid #e5e7eb;border-top:4px solid #af1e24;border-radius:6px;padding:8px 10px;background:#f8f9fa}
+.k b{display:block;font-size:22px;line-height:1.1}
+.k span{font-size:9.5px;color:#4b5563}
+.k.dk{background:#111;color:#fff;border-color:#111;border-top-color:#af1e24}.k.dk span{color:#d1d5db}
+table{width:100%;border-collapse:collapse}
+th{background:#111;color:#fff;text-align:left;padding:6px 7px;font-size:10px}
+td{padding:5px 7px;border-bottom:1px solid #e5e7eb;vertical-align:top}
+tr{page-break-inside:avoid}
+tbody tr:nth-child(even){background:#f8f9fa}
+.c{text-align:center}.pos{width:28px;text-align:center;font-weight:700;color:#af1e24}
+.bar{height:8px;background:#e5e7eb;border-radius:4px;min-width:90px}.bar i{display:block;height:8px;border-radius:4px;background:#af1e24}
+.tag{display:inline-block;padding:2px 7px;border-radius:10px;font-size:9px;font-weight:700;white-space:nowrap}
+.ft{position:fixed;left:0;right:0;bottom:0;border-top:1px solid #d1d5db;padding-top:4px;font-size:9px;color:#6b7280;display:flex;justify-content:space-between}
+.vazio{color:#6b7280;padding:10px 0}
+</style></head><body>
+<div class="top"><img src="${LOGO}" alt="Perfurac">
+ <div class="t"><h1>Relatório Mensal de Levantamentos</h1><div class="p">${esc(periodo)}</div>
+ <div class="g">Gerado em ${new Date().toLocaleString("pt-BR")} por ${esc(usuario.nome)}</div></div></div>
+
+<div class="kpis">
+ <div class="k dk"><b>${total}</b><span>Levantamentos no mês</span></div>
+ <div class="k"><b style="color:#15803d">${aprov}</b><span>Aprovados</span></div>
+ <div class="k"><b style="color:#af1e24">${reprov}</b><span>Reprovados</span></div>
+ <div class="k"><b style="color:#a16207">${analise}</b><span>Em análise</span></div>
+ <div class="k"><b>${precif}</b><span>Enviados p/ precificação</span></div>
+</div>
+<p style="margin:8px 0 0;color:#4b5563">Taxa de aprovação (aprovados entre os já decididos): <b>${taxa}%</b></p>
+
+<h2>Ranking de serviços cotados</h2>
+${rank.length ? `<table><thead><tr><th class="c">#</th><th>Serviço</th><th class="c">Cotações</th><th class="c">Aprovados</th><th class="c">% dos levantamentos</th><th>Volume</th></tr></thead><tbody>
+${rank.map(([sv, st], i) => `<tr><td class="pos">${i + 1}º</td><td><b>${esc(sv)}</b></td><td class="c">${st.cot}</td><td class="c">${st.apr}</td><td class="c">${Math.round((st.cot / total) * 100)}%</td><td><div class="bar"><i style="width:${(st.cot / max) * 100}%"></i></div></td></tr>`).join("")}
+</tbody></table>` : `<p class="vazio">Sem serviços cotados no período.</p>`}
+
+<h2>Levantamentos do mês</h2>
+<table><thead><tr><th>Nº</th><th>Cliente</th><th>Obra</th><th>Levant.</th><th>Serviços</th><th>Status</th></tr></thead><tbody>
+${ordenados.map((l) => {
+  const parcial = l.status === "Aprovado" && l.tipoAprovacao === "parcial";
+  const svs = l.servicos.map((sv) => esc(sv) + (parcial && l.aprovados?.includes(sv) ? " ✓" : "")).join(", ");
+  return `<tr><td><b>#${esc(l.numero)}</b></td><td>${esc(l.cliente)}</td><td>${esc(l.endereco)}</td><td>${fmtData(l.dataLevantamento)}</td><td>${svs}</td><td><span class="tag" style="${cor[l.status]}">${esc(l.status)}${l.status === "Aprovado" ? (parcial ? " parcial" : " total") : ""}</span></td></tr>`;
+}).join("")}
+</tbody></table>
+<div class="ft"><span>Perfurac Engenharia de Fundações - Fides, Honor, Labor</span><span>Relatório de ${esc(periodo)}</span></div>
+</body></html>`;
+
+  const antigo = document.title;
+  document.title = `Relatorio-Perfurac-${ano}-${m}`;
+  const iframe = document.createElement("iframe");
+  iframe.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
+  document.body.appendChild(iframe);
+  const w = iframe.contentWindow;
+  w.document.open(); w.document.write(html); w.document.close();
+  const limpar = () => { document.title = antigo; iframe.remove(); };
+  w.onafterprint = limpar;
+  setTimeout(() => iframe.isConnected && limpar(), 120000);
+  const go = () => { w.focus(); w.print(); };
+  const img = w.document.querySelector("img");
+  if (img && !img.complete) { img.onload = go; img.onerror = go; } else setTimeout(go, 250);
+}
+
 /* ───────────── App principal ───────────── */
 export default function App() {
   // Neutraliza o CSS padrão do template Vite (#root com largura fixa, texto centralizado)
@@ -632,6 +729,7 @@ export default function App() {
             <Search size={16} className="absolute left-3.5 top-3.5 text-gray-400" />
             <input className={inputCls + " bg-white pl-10 shadow-sm"} placeholder="Buscar por número, cliente ou endereço" value={busca} onChange={(e) => setBusca(e.target.value)} />
           </div>
+          <button className={btnGhost + " disabled:cursor-not-allowed disabled:opacity-50"} disabled={!doMes.length} onClick={() => gerarRelatorio({ mes, itens: doMes, usuario: user })} title="Gerar relatório do mês em PDF"><FileDown size={16} />Relatório PDF</button>
           <button className={btnPrimary} onClick={() => setForm("novo")}><Plus size={16} />Novo levantamento / obra</button>
         </div>
 
