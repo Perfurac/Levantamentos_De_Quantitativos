@@ -1,0 +1,702 @@
+import React, { useState, useEffect, useMemo } from "react";
+import { initializeApp } from "firebase/app";
+import { getAnalytics, isSupported } from "firebase/analytics";
+import {
+  getFirestore, collection, doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc,
+  onSnapshot, query, orderBy, serverTimestamp,
+} from "firebase/firestore";
+import {
+  Plus, Search, Pencil, Trash2, LogOut, Users, History, X, Check, CheckCircle2,
+  XCircle, Clock, FileText, BarChart3, Eye, EyeOff, MapPin, Calendar, User, Lock, HardHat, AlertTriangle, Send, Trophy,
+} from "lucide-react";
+
+/* ───────────── Firebase ───────────── */
+const firebaseConfig = {
+  apiKey: "AIzaSyDlUj2-VwHC5K9WO21PPMkKWTXTeO6-Ai0",
+  authDomain: "levantamento-proposta.firebaseapp.com",
+  projectId: "levantamento-proposta",
+  storageBucket: "levantamento-proposta.firebasestorage.app",
+  messagingSenderId: "363227839978",
+  appId: "1:363227839978:web:c7d8a31ab26de0a029c693",
+  measurementId: "G-M0BCMS6LP9",
+};
+const app = initializeApp(firebaseConfig);
+const db = getFirestore(app);
+isSupported().then((ok) => ok && getAnalytics(app)).catch(() => {});
+
+/* ───────────── Constantes ───────────── */
+const LOGO = "https://perfurac.com.br/wp-content/uploads/2023/08/Logo-Perfurac-70-2.png";
+const RED = "#af1e24";
+const SERVICOS = ["Hélice Contínua", "Perfil Metálico", "Escavada", "Tirante", "Reforço",
+  "Parede Diafragma", "Solo Grampeado", "Longarinas", "Raiz", "Pré Moldado", "Aluguel de Bombas"];
+const PRECIFICADORES = ["Angela", "Alberto"];
+const STATUS = ["Em Análise", "Aprovado", "Reprovado"];
+const STATUS_SEL = {
+  "Em Análise": "border-amber-500 bg-amber-400 text-[#111111]",
+  Aprovado: "border-green-700 bg-green-600 text-white",
+  Reprovado: "border-[#af1e24] bg-[#af1e24] text-white",
+};
+const MESES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
+const hoje = () => new Date().toISOString().slice(0, 10);
+const mesAtual = () => hoje().slice(0, 7);
+const fmtData = (d) => (d ? d.split("-").reverse().join("/") : "—");
+const fmtTs = (ts) => (ts?.toDate ? ts.toDate().toLocaleString("pt-BR") : "—");
+const mesDe = (l) => (l.dataLevantamento || l.dataPedido || "").slice(0, 7);
+
+const inputCls = "w-full rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-sm text-[#111111] shadow-inner outline-none transition focus:border-[#af1e24] focus:bg-white focus:ring-4 focus:ring-[#af1e24]/15";
+const btnPrimary = "inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-b from-[#c8262d] to-[#af1e24] px-5 py-2.5 text-sm font-semibold text-white shadow-[0_8px_18px_-6px_rgba(175,30,36,.65),inset_0_1px_0_rgba(255,255,255,.25)] transition hover:-translate-y-0.5 hover:shadow-[0_14px_24px_-8px_rgba(175,30,36,.7),inset_0_1px_0_rgba(255,255,255,.25)] active:translate-y-0 active:scale-[.98] disabled:opacity-50 disabled:hover:translate-y-0";
+const btnGhost = "inline-flex items-center justify-center gap-2 rounded-xl border border-gray-200 bg-white px-5 py-2.5 text-sm font-semibold text-[#111111] shadow-sm transition hover:-translate-y-0.5 hover:border-gray-300 hover:shadow-md active:scale-[.98]";
+
+const Marca = ({ light }) => (
+  <div className="flex items-center gap-2">
+    <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-[#d62d34] to-[#8f181d] text-white shadow-lg shadow-[#af1e24]/40 ring-1 ring-white/20"><HardHat size={20} /></span>
+    <span className={`text-xl font-extrabold tracking-tight ${light ? "text-white" : "text-[#111111]"}`}>Perfurac</span>
+  </div>
+);
+
+const LogoPill = ({ size = "h-14 w-14" }) => (
+  <span className={`inline-flex ${size} shrink-0 items-center justify-center overflow-hidden rounded-full bg-white p-1.5 shadow-lg ring-2 ring-[#af1e24]`}>
+    <img src={LOGO} alt="Perfurac" className="h-full w-full object-contain" />
+  </span>
+);
+
+const Modal = ({ title, onClose, children, wide, logo }) => (
+  <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-4 backdrop-blur-sm">
+    <div className={`pop my-6 w-full overflow-hidden ${wide ? "max-w-4xl" : "max-w-md"} rounded-2xl bg-white shadow-[0_40px_80px_-20px_rgba(0,0,0,.6)]`}>
+      <div className="flex items-center justify-between border-b-2 border-[#af1e24] bg-gradient-to-r from-[#111111] to-[#2a2a2a] px-5 py-3.5 text-white">
+        <div className="flex items-center gap-3">{logo && <LogoPill size="h-11 w-11" />}<h3 className="font-semibold">{title}</h3></div>
+        <button onClick={onClose} aria-label="Fechar"><X size={20} /></button>
+      </div>
+      <div className="p-5">{children}</div>
+    </div>
+  </div>
+);
+
+const Campo = ({ label, children }) => (
+  <label className="block text-sm font-medium text-[#1f1f1f]">
+    <span className="mb-1 block">{label}</span>{children}
+  </label>
+);
+
+/* ───────────── Log de auditoria ───────────── */
+const registrarLog = (usuario, acao, detalhes) =>
+  addDoc(collection(db, "logs"), { data: serverTimestamp(), usuario: usuario.nome + " (" + usuario.login + ")", acao, detalhes });
+
+/* ───────────── Login ───────────── */
+function Login({ onLogin }) {
+  const [login, setLogin] = useState("");
+  const [senha, setSenha] = useState("");
+  const [erro, setErro] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [mostrar, setMostrar] = useState(false);
+
+  const entrar = async (e) => {
+    e.preventDefault();
+    setErro(""); setLoading(true);
+    try {
+      const snap = await getDoc(doc(db, "usuarios", login.trim().toLowerCase()));
+      if (!snap.exists() || snap.data().senha !== senha) setErro("Login ou senha incorretos.");
+      else onLogin({ id: snap.id, ...snap.data() });
+    } catch (err) {
+      setErro("Não foi possível conectar ao banco. Verifique as regras do Firestore.");
+    }
+    setLoading(false);
+  };
+
+  return (
+    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#0d0d0d] p-4">
+      <div className="pointer-events-none absolute -left-40 -top-40 h-[34rem] w-[34rem] rounded-full bg-[#af1e24]/40 blur-[120px]" />
+      <div className="pointer-events-none absolute -bottom-40 -right-40 h-[30rem] w-[30rem] rounded-full bg-[#af1e24]/25 blur-[120px]" />
+      <form onSubmit={entrar} className="pop relative w-full max-w-md overflow-hidden rounded-3xl border border-white/10 bg-white p-8 shadow-[0_40px_90px_-20px_rgba(0,0,0,.85)] sm:p-10">
+        <div className="absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r from-[#d62d34] to-[#af1e24]" />
+        <div className="mx-auto mb-4 flex h-44 w-44 items-center justify-center overflow-hidden rounded-full bg-white p-4 shadow-[0_18px_40px_-12px_rgba(175,30,36,.55)] ring-4 ring-[#af1e24]">
+          <img src={LOGO} alt="Perfurac Engenharia de Fundações" className="h-full w-full object-contain" />
+        </div>
+        <p className="mb-6 text-center text-sm font-medium text-gray-500">Cadastro de Levantamento</p>
+        <div className="space-y-4">
+          <Campo label="Login">
+            <div className="relative"><User size={16} className="absolute left-3 top-3 text-gray-400" />
+              <input className={inputCls + " pl-9"} value={login} onChange={(e) => setLogin(e.target.value)} autoFocus required /></div>
+          </Campo>
+          <Campo label="Senha">
+            <div className="relative"><Lock size={16} className="absolute left-3 top-3 text-gray-400" />
+              <input type={mostrar ? "text" : "password"} className={inputCls + " pl-9 pr-11"} value={senha} onChange={(e) => setSenha(e.target.value)} required />
+              <button type="button" onClick={() => setMostrar((v) => !v)} aria-label={mostrar ? "Ocultar senha" : "Mostrar senha"} title={mostrar ? "Ocultar senha" : "Mostrar senha"}
+                className="absolute right-2 top-1.5 rounded-lg p-1.5 text-gray-400 transition hover:bg-[#af1e24]/10 hover:text-[#af1e24]">
+                {mostrar ? <EyeOff size={18} /> : <Eye size={18} />}
+              </button></div>
+          </Campo>
+          {erro && <p className="flex items-center gap-2 text-sm text-[#af1e24]"><AlertTriangle size={16} />{erro}</p>}
+          <button className={btnPrimary + " w-full text-base"} disabled={loading}>{loading ? "Entrando..." : "Entrar"}</button>
+        </div>
+        <p className="mt-6 text-center text-xs text-gray-400">Fides - Honor - Labor</p>
+      </form>
+    </div>
+  );
+}
+
+/* ───────────── Formulário de levantamento ───────────── */
+function FormLevantamento({ inicial, clientes, onClose, onSave }) {
+  const [f, setF] = useState(inicial ? { precificadores: [], ...inicial } : {
+    numero: "", cliente: "", endereco: "", dataPedido: hoje(), dataLevantamento: "",
+    precificacao: false, precificadores: [], dataPrecificacao: "", servicos: [], status: "Em Análise",
+    tipoAprovacao: "total", aprovados: [], motivoReprovacao: "",
+  });
+  const [erro, setErro] = useState("");
+  const set = (k, v) => setF((p) => ({ ...p, [k]: v }));
+  const toggle = (k, s) => set(k, f[k].includes(s) ? f[k].filter((x) => x !== s) : [...f[k], s]);
+
+  const toggleServico = (s) => {
+    const novos = f.servicos.includes(s) ? f.servicos.filter((x) => x !== s) : [...f.servicos, s];
+    setF((p) => ({ ...p, servicos: novos, aprovados: p.aprovados.filter((a) => novos.includes(a)) }));
+  };
+
+  const salvar = (e) => {
+    e.preventDefault();
+    if (!f.servicos.length) return setErro("Selecione ao menos um serviço.");
+    if (f.precificacao && !f.precificadores.length) return setErro("Informe para quem foi enviada a precificação (Angela e/ou Alberto).");
+    if (f.status === "Reprovado" && !f.motivoReprovacao.trim()) return setErro("Informe o motivo da reprovação.");
+    if (f.status === "Aprovado" && f.tipoAprovacao === "parcial" && !f.aprovados.length)
+      return setErro("Marque os serviços aprovados na aprovação parcial.");
+    onSave(f);
+  };
+
+  return (
+    <Modal title={inicial ? "Editar levantamento" : "Novo levantamento / obra"} onClose={onClose} wide>
+      <form onSubmit={salvar} className="space-y-4">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Campo label="Número do levantamento"><input className={inputCls} value={f.numero} onChange={(e) => set("numero", e.target.value)} required /></Campo>
+          <Campo label="Cliente">
+            <input className={inputCls} list="lista-clientes" value={f.cliente} onChange={(e) => set("cliente", e.target.value)} placeholder="Escolha ou digite um novo" required />
+            <datalist id="lista-clientes">{clientes.map((c) => <option key={c} value={c} />)}</datalist>
+          </Campo>
+        </div>
+        <Campo label="Endereço da obra"><input className={inputCls} value={f.endereco} onChange={(e) => set("endereco", e.target.value)} required /></Campo>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Campo label="Data do pedido"><input type="date" className={inputCls} value={f.dataPedido} onChange={(e) => set("dataPedido", e.target.value)} required /></Campo>
+          <Campo label="Data do levantamento"><input type="date" className={inputCls} value={f.dataLevantamento} onChange={(e) => set("dataLevantamento", e.target.value)} /></Campo>
+        </div>
+
+        <div className="rounded-xl border border-gray-200 bg-[#f8f9fa] p-3.5">
+          <label className="flex cursor-pointer items-center gap-3 text-sm font-medium">
+            <input type="checkbox" className="h-4 w-4 accent-[#af1e24]" checked={f.precificacao} onChange={(e) => set("precificacao", e.target.checked)} />
+            Enviada para precificação
+          </label>
+          {f.precificacao && (
+            <div className="mt-3 space-y-3">
+              <div>
+                <p className="mb-2 text-sm font-medium">Enviada para</p>
+                <div className="flex flex-wrap gap-2">
+                  {PRECIFICADORES.map((n) => {
+                    const on = f.precificadores.includes(n);
+                    return (
+                      <button type="button" key={n} onClick={() => toggle("precificadores", n)}
+                        className={`inline-flex items-center gap-1.5 rounded-full border px-4 py-1.5 text-sm font-semibold shadow-sm transition hover:-translate-y-0.5 ${on ? "border-yellow-500 bg-yellow-300 text-[#111111] shadow-md" : "border-gray-300 bg-white text-[#1f1f1f]"}`}>
+                        {on && <Check size={14} />}{n}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="max-w-xs"><Campo label="Data de envio (opcional)">
+              <input type="date" className={inputCls} value={f.dataPrecificacao} onChange={(e) => set("dataPrecificacao", e.target.value)} /></Campo></div>
+            </div>
+          )}
+        </div>
+
+        <div>
+          <p className="mb-2 text-sm font-medium">Serviços</p>
+          <div className="flex flex-wrap gap-2">
+            {SERVICOS.map((s) => {
+              const on = f.servicos.includes(s);
+              return (
+                <button type="button" key={s} onClick={() => toggleServico(s)}
+                  className={`rounded-full border px-3.5 py-1.5 text-sm shadow-sm transition hover:-translate-y-0.5 ${on ? "border-[#af1e24] bg-[#af1e24] text-white" : "border-gray-300 bg-white text-[#1f1f1f] hover:border-[#af1e24]"}`}>
+                  {on && <Check size={12} className="mr-1 inline" />}{s}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div>
+          <p className="mb-2 text-sm font-medium">Status</p>
+          <div className="flex flex-wrap gap-2">
+            {STATUS.map((s) => (
+              <button type="button" key={s} onClick={() => set("status", s)}
+                className={`rounded-xl border px-5 py-2.5 text-sm font-semibold shadow-sm transition hover:-translate-y-0.5 ${f.status === s ? STATUS_SEL[s] + " shadow-lg" : "border-gray-200 bg-white hover:bg-gray-100"}`}>{s}</button>
+            ))}
+          </div>
+        </div>
+
+        {f.status === "Aprovado" && (
+          <div className="space-y-3 rounded-xl border border-gray-200 bg-[#f8f9fa] p-3.5">
+            <div className="flex flex-wrap gap-4 text-sm">
+              {[["total", "Aprovação total (todos os serviços)"], ["parcial", "Aprovação parcial"]].map(([v, l]) => (
+                <label key={v} className="flex cursor-pointer items-center gap-2">
+                  <input type="radio" className="accent-[#af1e24]" checked={f.tipoAprovacao === v} onChange={() => set("tipoAprovacao", v)} />{l}
+                </label>
+              ))}
+            </div>
+            {f.tipoAprovacao === "parcial" && (
+              <div className="grid gap-2 sm:grid-cols-2">
+                {f.servicos.map((s) => (
+                  <label key={s} className="flex cursor-pointer items-center gap-2 text-sm">
+                    <input type="checkbox" className="h-4 w-4 accent-[#af1e24]" checked={f.aprovados.includes(s)} onChange={() => toggle("aprovados", s)} />{s}
+                  </label>
+                ))}
+                {!f.servicos.length && <p className="text-sm text-gray-500">Selecione os serviços acima primeiro.</p>}
+              </div>
+            )}
+          </div>
+        )}
+
+        {f.status === "Reprovado" && (
+          <Campo label="Motivo da reprovação / resposta do cliente *">
+            <textarea rows={3} className={inputCls} value={f.motivoReprovacao} onChange={(e) => set("motivoReprovacao", e.target.value)} />
+          </Campo>
+        )}
+
+        {erro && <p className="flex items-center gap-2 text-sm text-[#af1e24]"><AlertTriangle size={16} />{erro}</p>}
+        <div className="flex justify-end gap-2 border-t border-gray-200 pt-4">
+          <button type="button" className={btnGhost} onClick={onClose}>Cancelar</button>
+          <button className={btnPrimary}>Salvar levantamento</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+/* ───────────── Gerenciar usuários (master) ───────────── */
+function ModalUsuarios({ usuarioAtual, onClose }) {
+  const [lista, setLista] = useState([]);
+  const [f, setF] = useState({ nome: "", login: "", senha: "", perfil: "comum" });
+  const [erro, setErro] = useState("");
+  const [ok, setOk] = useState("");
+
+  useEffect(() => onSnapshot(collection(db, "usuarios"), (s) => setLista(s.docs.map((d) => ({ id: d.id, ...d.data() })))), []);
+
+  const criar = async (e) => {
+    e.preventDefault(); setErro(""); setOk("");
+    const id = f.login.trim().toLowerCase();
+    if (!/^[a-z0-9._-]+$/.test(id)) return setErro("Login: use apenas letras, números, ponto, hífen ou sublinhado.");
+    if ((await getDoc(doc(db, "usuarios", id))).exists()) return setErro("Este login já existe.");
+    await setDoc(doc(db, "usuarios", id), { nome: f.nome.trim(), login: id, senha: f.senha, perfil: f.perfil, criadoEm: serverTimestamp() });
+    await registrarLog(usuarioAtual, "Criou", `Criou o usuário ${id} (${f.nome}) - perfil ${f.perfil}`);
+    setF({ nome: "", login: "", senha: "", perfil: "comum" }); setOk("Usuário criado.");
+  };
+
+  return (
+    <Modal title="Gerenciar usuários" onClose={onClose} wide logo>
+      <form onSubmit={criar} className="grid gap-3 sm:grid-cols-2">
+        <Campo label="Nome"><input className={inputCls} value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} required /></Campo>
+        <Campo label="Login"><input className={inputCls} value={f.login} onChange={(e) => setF({ ...f, login: e.target.value })} required /></Campo>
+        <Campo label="Senha"><input type="text" className={inputCls} value={f.senha} onChange={(e) => setF({ ...f, senha: e.target.value })} required minLength={4} /></Campo>
+        <Campo label="Perfil">
+          <select className={inputCls} value={f.perfil} onChange={(e) => setF({ ...f, perfil: e.target.value })}>
+            <option value="comum">Comum</option><option value="master">Master</option>
+          </select>
+        </Campo>
+        <div className="sm:col-span-2 flex items-center justify-between">
+          <span className={`text-sm ${erro ? "text-[#af1e24]" : "text-green-700"}`}>{erro || ok}</span>
+          <button className={btnPrimary}><Plus size={16} />Criar usuário</button>
+        </div>
+      </form>
+      <div className="mt-5 divide-y divide-gray-200 rounded-lg border border-gray-200">
+        {lista.map((u) => (
+          <div key={u.id} className="flex items-center justify-between px-3 py-2 text-sm">
+            <div><p className="font-medium">{u.nome}</p><p className="text-gray-500">@{u.login}</p></div>
+            <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${u.perfil === "master" ? "bg-[#af1e24] text-white" : "bg-gray-200 text-[#1f1f1f]"}`}>
+              {u.perfil === "master" ? "Master" : "Comum"}</span>
+          </div>
+        ))}
+      </div>
+    </Modal>
+  );
+}
+
+/* ───────────── Auditoria (master) ───────────── */
+function ModalAuditoria({ onClose }) {
+  const [logs, setLogs] = useState([]);
+  useEffect(() => onSnapshot(query(collection(db, "logs"), orderBy("data", "desc")), (s) => setLogs(s.docs.map((d) => ({ id: d.id, ...d.data() })))), []);
+  const cor = { Criou: "bg-green-100 text-green-800", Editou: "bg-amber-100 text-amber-800", Excluiu: "bg-[#af1e24] text-white" };
+  return (
+    <Modal title="Histórico de alterações (auditoria)" onClose={onClose} wide logo>
+      {!logs.length && <p className="text-sm text-gray-500">Nenhuma ação registrada ainda.</p>}
+      <div className="max-h-[60vh] divide-y divide-gray-200 overflow-y-auto rounded-lg border border-gray-200">
+        {logs.map((l) => (
+          <div key={l.id} className="space-y-1 px-3 py-2 text-sm">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${cor[l.acao] || "bg-gray-200"}`}>{l.acao}</span>
+              <span className="font-medium">{l.usuario}</span>
+              <span className="ml-auto text-xs text-gray-500">{fmtTs(l.data)}</span>
+            </div>
+            <p className="text-gray-700">{l.detalhes}</p>
+          </div>
+        ))}
+      </div>
+    </Modal>
+  );
+}
+
+/* ───────────── Visualizar (somente leitura) ───────────── */
+function ModalVisualizar({ l, onClose }) {
+  const parcial = l.status === "Aprovado" && l.tipoAprovacao === "parcial";
+  const Linha = ({ icon: I, label, children }) => (
+    <div className="rounded-xl border border-gray-200 bg-[#f8f9fa] p-3">
+      <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-gray-500"><I size={13} className="text-[#af1e24]" />{label}</p>
+      <div className="text-sm font-medium text-[#111111]">{children}</div>
+    </div>
+  );
+  return (
+    <Modal title={`Levantamento #${l.numero}`} onClose={onClose} wide logo>
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-2xl font-extrabold text-[#111111]">{l.cliente}</h3>
+          <span className={`rounded-full border px-3 py-1 text-sm font-semibold shadow ${STATUS_SEL[l.status]}`}>
+            {l.status}{l.status === "Aprovado" && (parcial ? " parcial" : " total")}
+          </span>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="sm:col-span-2"><Linha icon={MapPin} label="Endereço da obra">{l.endereco}</Linha></div>
+          <Linha icon={Calendar} label="Data do pedido">{fmtData(l.dataPedido)}</Linha>
+          <Linha icon={Calendar} label="Data do levantamento">{fmtData(l.dataLevantamento)}</Linha>
+        </div>
+        {l.precificacao ? (
+          <p className="flex items-center gap-2 rounded-xl bg-yellow-300 px-3 py-2 text-sm font-bold text-[#111111] ring-2 ring-yellow-400">
+            <Send size={15} />Enviada p/ precificação{l.precificadores?.length ? ": " + l.precificadores.join(" e ") : ""}{l.dataPrecificacao ? " em " + fmtData(l.dataPrecificacao) : ""}
+          </p>
+        ) : (
+          <p className="flex items-center gap-2 text-sm text-gray-500"><Send size={15} />Não enviada p/ precificação</p>
+        )}
+        <div>
+          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">Serviços</p>
+          <div className="flex flex-wrap gap-2">
+            {l.servicos.map((sv) => {
+              const aprov = parcial && l.aprovados?.includes(sv);
+              return (
+                <span key={sv} className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-sm shadow-sm ${aprov ? "border-green-600 bg-green-600 font-semibold text-white" : "border-gray-300 bg-white"}`}>
+                  {aprov && <Check size={13} />}{sv}
+                </span>
+              );
+            })}
+          </div>
+        </div>
+        {l.status === "Reprovado" && (
+          <Linha icon={XCircle} label="Motivo da reprovação / resposta do cliente">{l.motivoReprovacao}</Linha>
+        )}
+        <div className="grid gap-3 border-t border-gray-200 pt-4 text-xs text-gray-500 sm:grid-cols-2">
+          <p>Criado por <b className="text-[#111111]">{l.criadoPor}</b><br />em {fmtTs(l.criadoEm)}</p>
+          <p>{l.editadoPor ? <>Última edição por <b className="text-[#111111]">{l.editadoPor}</b><br />em {fmtTs(l.editadoEm)}</> : "Sem edições."}</p>
+        </div>
+        <div className="flex justify-end"><button className={btnGhost} onClick={onClose}>Fechar</button></div>
+      </div>
+    </Modal>
+  );
+}
+
+/* ───────────── Card 3D ───────────── */
+function Card({ l, onView, onEdit, onDelete }) {
+  const [t, setT] = useState({ x: 0, y: 0, on: false });
+  const parcial = l.status === "Aprovado" && l.tipoAprovacao === "parcial";
+  const [badgeCls, Icon] = {
+    "Em Análise": ["bg-amber-400 text-[#111111]", Clock, "from-amber-300 to-amber-500"],
+    Aprovado: ["bg-green-600 text-white", CheckCircle2, "from-green-500 to-green-700"],
+    Reprovado: ["bg-[#af1e24] text-white", XCircle, "from-[#d62d34] to-[#af1e24]"],
+  }[l.status];
+
+  const mover = (e) => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    const px = (e.clientX - r.left) / r.width - 0.5;
+    const py = (e.clientY - r.top) / r.height - 0.5;
+    setT({ x: -py * 7, y: px * 7, on: true });
+  };
+
+  return (
+    <article
+      onMouseMove={mover}
+      onMouseLeave={() => setT({ x: 0, y: 0, on: false })}
+      style={{
+        transform: `rotateX(${t.x}deg) rotateY(${t.y}deg) translateY(${t.on ? -6 : 0}px)`,
+        transformStyle: "preserve-3d",
+        transition: t.on ? "transform .08s linear, box-shadow .2s" : "transform .45s cubic-bezier(.2,.8,.2,1), box-shadow .3s",
+      }}
+      className={`relative flex flex-col overflow-hidden rounded-3xl border border-white bg-gradient-to-br from-white via-white to-[#eceef1] p-6 pt-7 ring-1 ring-black/5 ${
+        t.on
+          ? "shadow-[0_2px_0_#fff_inset,0_30px_50px_-18px_rgba(17,17,17,.45),0_12px_20px_-10px_rgba(175,30,36,.30)]"
+          : "shadow-[0_2px_0_#fff_inset,0_12px_24px_-12px_rgba(17,17,17,.35),0_2px_4px_rgba(17,17,17,.06)]"
+      }`}
+    >
+      <div className="absolute inset-x-0 top-0 h-1.5 bg-[#af1e24]" />
+      <div style={{ transform: "translateZ(26px)" }} className="flex items-start justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#2a2a2a] to-[#111111] text-lg font-extrabold text-white shadow-lg ring-2 ring-[#af1e24]/40">{(l.cliente || "?").charAt(0).toUpperCase()}</span>
+          <div className="min-w-0">
+          <p className="text-xs font-bold text-[#af1e24]">Levantamento #{l.numero}</p>
+          <h3 className="break-words text-xl font-extrabold leading-tight text-[#111111]">{l.cliente}</h3>
+          </div>
+        </div>
+        <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold shadow-md ${badgeCls}`}>
+          <Icon size={12} />{l.status}{l.status === "Aprovado" && (parcial ? " parcial" : " total")}
+        </span>
+      </div>
+
+      <div style={{ transform: "translateZ(14px)" }} className="mt-4 space-y-1.5 text-sm text-gray-700">
+        <p className="flex gap-2"><MapPin size={15} className="mt-0.5 shrink-0 text-[#af1e24]" />{l.endereco}</p>
+        <p className="flex gap-2"><Calendar size={15} className="mt-0.5 shrink-0 text-[#af1e24]" />
+          Pedido {fmtData(l.dataPedido)} · Levantamento {fmtData(l.dataLevantamento)}</p>
+        {l.precificacao ? (
+          <p className="flex items-center gap-2 rounded-xl bg-yellow-300 px-3 py-2 font-bold text-[#111111] shadow-[0_6px_16px_-6px_rgba(175,30,36,.55)] ring-2 ring-yellow-400">
+            <span className="relative flex h-2.5 w-2.5 shrink-0"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#af1e24] opacity-75" /><span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-[#af1e24]" /></span>
+            <Send size={15} className="shrink-0" />
+            Enviada p/ precificação{l.precificadores?.length ? ": " + l.precificadores.join(" e ") : ""}{l.dataPrecificacao ? " em " + fmtData(l.dataPrecificacao) : ""}
+          </p>
+        ) : (
+          <p className="flex gap-2"><Send size={15} className="mt-0.5 shrink-0 text-gray-400" />Não enviada p/ precificação</p>
+        )}
+      </div>
+
+      <div style={{ transform: "translateZ(20px)" }} className="mt-4 flex flex-wrap gap-1.5">
+        {l.servicos.map((s) => {
+          const aprov = parcial && l.aprovados?.includes(s);
+          return (
+            <span key={s} className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs shadow-sm ${aprov ? "border-green-600 bg-green-600 font-semibold text-white" : "border-gray-300 bg-white text-[#1f1f1f]"}`}>
+              {aprov && <Check size={12} />}{s}
+            </span>
+          );
+        })}
+      </div>
+
+      {l.status === "Reprovado" && (
+        <p style={{ transform: "translateZ(10px)" }} className="mt-3 rounded-xl border border-gray-200 bg-white p-2.5 text-sm text-gray-700 shadow-inner"><b>Motivo:</b> {l.motivoReprovacao}</p>
+      )}
+
+      <div style={{ transform: "translateZ(18px)" }} className="mt-auto flex items-end justify-between gap-2 pt-5">
+        <p className="text-xs text-gray-500">
+          Criado por {l.criadoPor}<br />
+          {l.editadoPor && <>Última edição: {l.editadoPor}</>}
+        </p>
+        <div className="flex gap-1.5">
+          <button onClick={() => onView(l)} className="rounded-xl border border-gray-300 bg-white p-2 shadow-sm transition hover:-translate-y-0.5 hover:bg-[#111111] hover:text-white hover:shadow-md" aria-label="Visualizar" title="Visualizar"><Eye size={16} /></button>
+          <button onClick={() => onEdit(l)} className="rounded-xl border border-gray-300 bg-white p-2 shadow-sm transition hover:-translate-y-0.5 hover:bg-[#111111] hover:text-white hover:shadow-md" aria-label="Editar"><Pencil size={16} /></button>
+          <button onClick={() => onDelete(l)} className="rounded-xl border border-gray-300 bg-white p-2 text-[#af1e24] shadow-sm transition hover:-translate-y-0.5 hover:bg-[#af1e24] hover:text-white hover:shadow-md" aria-label="Excluir"><Trash2 size={16} /></button>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+/* ───────────── App principal ───────────── */
+export default function App() {
+  // Neutraliza o CSS padrão do template Vite (#root com largura fixa, texto centralizado)
+  useEffect(() => {
+    const el = document.createElement("style");
+    el.textContent = `html,body,#root{width:100%!important;max-width:none!important;min-height:100vh;margin:0!important;padding:0!important;display:block!important;text-align:left!important;place-items:initial!important}@keyframes pop{from{opacity:0;transform:translateY(14px) scale(.97)}to{opacity:1;transform:none}}.pop{animation:pop .25s ease-out}.cards-scroll{scroll-behavior:smooth}.cards-scroll::-webkit-scrollbar{width:12px}.cards-scroll::-webkit-scrollbar-track{background:rgba(17,17,17,.06);border-radius:999px;margin:6px 0}.cards-scroll::-webkit-scrollbar-thumb{background:linear-gradient(#d62d34,#af1e24);border-radius:999px;border:3px solid transparent;background-clip:padding-box}.cards-scroll::-webkit-scrollbar-thumb:hover{background:#8f181d;background-clip:padding-box;border:3px solid transparent}@supports not selector(::-webkit-scrollbar){.cards-scroll{scrollbar-width:thin;scrollbar-color:#af1e24 transparent}}@media (prefers-reduced-motion:reduce){.pop{animation:none}}`;
+    document.head.appendChild(el);
+    return () => el.remove();
+  }, []);
+
+  const [user, setUser] = useState(() => {
+    try { return JSON.parse(localStorage.getItem("perfurac_user")); } catch { return null; }
+  });
+  const [pronto, setPronto] = useState(false);
+  const [levs, setLevs] = useState([]);
+  const [mes, setMes] = useState(mesAtual());
+  const [busca, setBusca] = useState("");
+  const [form, setForm] = useState(null); // null | "novo" | objeto
+  const [excluir, setExcluir] = useState(null);
+  const [ver, setVer] = useState(null);
+  const [painel, setPainel] = useState(null); // "usuarios" | "auditoria"
+  const [erroGlobal, setErroGlobal] = useState("");
+
+  // Seed do usuário padrão
+  useEffect(() => {
+    (async () => {
+      try {
+        const ref = doc(db, "usuarios", "perfurac");
+        if (!(await getDoc(ref)).exists())
+          await setDoc(ref, { login: "perfurac", senha: "perfurac2027", perfil: "master", nome: "Administrador Perfurac", criadoEm: serverTimestamp() });
+      } catch (e) { setErroGlobal("Falha ao acessar o Firestore. Confira as regras de segurança do projeto."); }
+      setPronto(true);
+    })();
+  }, []);
+
+  useEffect(() => {
+    if (!user) return;
+    return onSnapshot(query(collection(db, "levantamentos"), orderBy("criadoEm", "desc")),
+      (s) => setLevs(s.docs.map((d) => ({ id: d.id, ...d.data() }))),
+      () => setErroGlobal("Sem permissão para ler os levantamentos."));
+  }, [user]);
+
+  const entrar = (u) => {
+    const sess = { id: u.id, nome: u.nome, login: u.login, perfil: u.perfil };
+    try { localStorage.setItem("perfurac_user", JSON.stringify(sess)); } catch {}
+    setUser(sess);
+  };
+  const sair = () => { try { localStorage.removeItem("perfurac_user"); } catch {} setUser(null); };
+
+  const clientes = useMemo(() => [...new Set(levs.map((l) => l.cliente))].sort(), [levs]);
+  const anos = useMemo(() => {
+    const cur = new Date().getFullYear();
+    const ys = [Number(mes.slice(0, 4)), ...levs.map((l) => Number(mesDe(l).slice(0, 4))).filter(Boolean)];
+    const min = Math.min(2024, cur, ...ys), max = Math.max(cur + 5, ...ys);
+    return Array.from({ length: max - min + 1 }, (_, i) => min + i);
+  }, [levs, mes]);
+  const doMes = useMemo(() => levs.filter((l) => mesDe(l) === mes), [levs, mes]);
+  const lista = useMemo(() => {
+    const q = busca.trim().toLowerCase();
+    return doMes.filter((l) => !q || [l.numero, l.cliente, l.endereco].some((v) => String(v).toLowerCase().includes(q)));
+  }, [doMes, busca]);
+
+  const ranking = useMemo(() => {
+    const c = {};
+    doMes.forEach((l) => l.servicos.forEach((s) => (c[s] = (c[s] || 0) + 1)));
+    return Object.entries(c).sort((a, b) => b[1] - a[1]);
+  }, [doMes]);
+  const aprov = doMes.filter((l) => l.status === "Aprovado").length;
+  const reprov = doMes.filter((l) => l.status === "Reprovado").length;
+  const analise = doMes.length - aprov - reprov;
+
+  const salvar = async (f) => {
+    const dados = {
+      numero: f.numero.trim(), cliente: f.cliente.trim(), endereco: f.endereco.trim(),
+      dataPedido: f.dataPedido, dataLevantamento: f.dataLevantamento,
+      precificacao: f.precificacao, precificadores: f.precificacao ? f.precificadores : [], dataPrecificacao: f.precificacao ? f.dataPrecificacao : "",
+      servicos: f.servicos, status: f.status,
+      tipoAprovacao: f.status === "Aprovado" ? f.tipoAprovacao : "",
+      aprovados: f.status === "Aprovado" ? (f.tipoAprovacao === "total" ? f.servicos : f.aprovados) : [],
+      motivoReprovacao: f.status === "Reprovado" ? f.motivoReprovacao.trim() : "",
+    };
+    const nome = `${user.nome} (${user.login})`;
+    try {
+      if (f.id) {
+        await updateDoc(doc(db, "levantamentos", f.id), { ...dados, editadoPor: nome, editadoEm: serverTimestamp() });
+        await registrarLog(user, "Editou", `Editou o levantamento #${dados.numero} - ${dados.cliente}`);
+      } else {
+        await addDoc(collection(db, "levantamentos"), { ...dados, criadoPor: nome, criadoEm: serverTimestamp(), editadoPor: "", editadoEm: null });
+        await registrarLog(user, "Criou", `Criou o levantamento #${dados.numero} - ${dados.cliente}`);
+      }
+      const m = (dados.dataLevantamento || dados.dataPedido).slice(0, 7);
+      if (m) setMes(m);
+      setForm(null);
+    } catch (e) { alert("Erro ao salvar: " + e.message); }
+  };
+
+  const confirmarExclusao = async () => {
+    try {
+      await deleteDoc(doc(db, "levantamentos", excluir.id));
+      await registrarLog(user, "Excluiu", `Excluiu o levantamento #${excluir.numero} - ${excluir.cliente}`);
+    } catch (e) { alert("Erro ao excluir: " + e.message); }
+    setExcluir(null);
+  };
+
+  if (!pronto) return <div className="flex min-h-screen items-center justify-center bg-[#111111] text-white">Carregando...</div>;
+  if (!user) return <><Login onLogin={entrar} />{erroGlobal && <p className="fixed bottom-4 left-1/2 -translate-x-1/2 rounded bg-white px-3 py-2 text-sm text-[#af1e24]">{erroGlobal}</p>}</>;
+
+  const master = user.perfil === "master";
+  const maxRank = ranking[0]?.[1] || 1;
+
+  return (
+    <div className="flex min-h-screen flex-col bg-[#f3f4f6] lg:h-screen lg:overflow-hidden bg-[radial-gradient(ellipse_at_top_right,rgba(175,30,36,.09),transparent_55%)] text-[#111111]">
+      <header className="relative z-40 shrink-0 border-b border-[#af1e24]/60 bg-gradient-to-r from-[#0d0d0d] via-[#161616] to-[#1f1f1f] text-white shadow-[0_10px_30px_-10px_rgba(0,0,0,.6)]">
+        <div className="flex w-full flex-wrap items-center gap-3 px-4 py-2 sm:px-6 lg:px-10">
+          <LogoPill size="h-11 w-11" />
+          <span className="hidden text-sm text-gray-400 sm:inline">Cadastro de Levantamento</span>
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            {master && <>
+              <button onClick={() => setPainel("usuarios")} className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-3.5 py-2 text-sm font-medium backdrop-blur transition hover:-translate-y-0.5 hover:bg-white/15"><Users size={16} /><span className="hidden sm:inline">Gerenciar usuários</span></button>
+              <button onClick={() => setPainel("auditoria")} className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-3.5 py-2 text-sm font-medium backdrop-blur transition hover:-translate-y-0.5 hover:bg-white/15"><History size={16} /><span className="hidden sm:inline">Auditoria</span></button>
+            </>}
+            <span className="hidden text-sm md:inline">{user.nome} <span className="ml-1 rounded-full bg-[#af1e24] px-2 py-0.5 text-xs font-semibold">{master ? "Master" : "Comum"}</span></span>
+            <button onClick={sair} className="rounded-xl border border-white/15 bg-white/5 p-2.5 transition hover:bg-[#af1e24]" aria-label="Sair"><LogOut size={16} /></button>
+          </div>
+        </div>
+      </header>
+
+      <main className="flex w-full flex-col gap-4 px-4 py-4 sm:px-6 lg:min-h-0 lg:flex-1 lg:px-10">
+        {erroGlobal && <p className="rounded-lg border border-[#af1e24] bg-white p-3 text-sm text-[#af1e24]">{erroGlobal}</p>}
+
+        <div className="flex flex-wrap items-end gap-3">
+          <Campo label="Mês">
+            <select className={inputCls + " min-w-[160px] bg-white"} value={mes.slice(5, 7)} onChange={(e) => setMes(mes.slice(0, 4) + "-" + e.target.value)}>
+              {MESES.map((n, i) => { const v = String(i + 1).padStart(2, "0"); return <option key={v} value={v}>{n}</option>; })}
+            </select>
+          </Campo>
+          <Campo label="Ano">
+            <select className={inputCls + " min-w-[110px] bg-white"} value={mes.slice(0, 4)} onChange={(e) => setMes(e.target.value + "-" + mes.slice(5, 7))}>
+              {anos.map((a) => <option key={a} value={a}>{a}</option>)}
+            </select>
+          </Campo>
+          <div className="relative min-w-[220px] flex-1">
+            <Search size={16} className="absolute left-3.5 top-3.5 text-gray-400" />
+            <input className={inputCls + " bg-white pl-10 shadow-sm"} placeholder="Buscar por número, cliente ou endereço" value={busca} onChange={(e) => setBusca(e.target.value)} />
+          </div>
+          <button className={btnPrimary} onClick={() => setForm("novo")}><Plus size={16} />Novo levantamento / obra</button>
+        </div>
+
+        <section className="grid gap-4 lg:grid-cols-3">
+          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#111111] to-[#2a2a2a] p-4 text-white shadow-[0_20px_40px_-18px_rgba(17,17,17,.7)]">
+            <div className="absolute -right-10 -top-10 h-40 w-40 rounded-full bg-[#af1e24]/50 blur-3xl" />
+            <p className="relative flex items-center gap-2 text-sm text-gray-300"><FileText size={16} />Levantamentos em {MESES[Number(mes.slice(5, 7)) - 1]}/{mes.slice(0, 4)}</p>
+            <p className="relative text-4xl font-extrabold leading-none text-white">{doMes.length}</p>
+            <div className="relative mt-2 flex flex-wrap gap-2 text-xs font-semibold">
+              <span className="rounded-full bg-green-600 px-3 py-1 text-white shadow-lg shadow-green-600/30">{aprov} aprovados</span>
+              <span className="rounded-full bg-[#af1e24] px-3 py-1 text-white shadow-lg shadow-[#af1e24]/30">{reprov} reprovados</span>
+              <span className="rounded-full bg-amber-400 px-3 py-1 text-[#111111]">{analise} em análise</span>
+            </div>
+          </div>
+          <div className="rounded-3xl border border-white bg-gradient-to-b from-white to-[#f4f5f7] p-4 shadow-[0_20px_40px_-20px_rgba(17,17,17,.35)] ring-1 ring-black/5">
+            <p className="text-sm text-gray-500">Serviço mais cotado</p>
+            {ranking[0] ? (
+              <div className="mt-2 flex items-center gap-3">
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#d62d34] to-[#8f181d] text-white shadow-lg shadow-[#af1e24]/40"><Trophy size={22} /></span>
+                <div><p className="text-xl font-extrabold leading-tight">{ranking[0][0]}</p>
+                  <p className="text-sm text-gray-600">{ranking[0][1]} {ranking[0][1] === 1 ? "cotação" : "cotações"} no mês</p></div>
+              </div>
+            ) : <p className="mt-2 text-sm text-gray-500">Sem dados neste mês.</p>}
+          </div>
+          <div className="rounded-3xl border border-white bg-gradient-to-b from-white to-[#f4f5f7] p-4 shadow-[0_20px_40px_-20px_rgba(17,17,17,.35)] ring-1 ring-black/5">
+            <p className="mb-2 flex items-center gap-2 text-sm text-gray-500"><BarChart3 size={16} />Ranking de serviços</p>
+            <div className="space-y-1.5">
+              {ranking.slice(0, 5).map(([sv, n]) => (
+                <div key={sv} className="flex items-center gap-2 text-xs">
+                  <span className="w-32 shrink-0 truncate font-semibold">{sv}</span>
+                  <div className="h-2 flex-1 rounded-full bg-gray-200 shadow-inner"><div className="h-2 rounded-full bg-gradient-to-r from-[#d62d34] to-[#af1e24] shadow" style={{ width: `${(n / maxRank) * 100}%` }} /></div>
+                  <span className="w-5 text-right font-bold text-[#af1e24]">{n}</span>
+                </div>
+              ))}
+              {!ranking.length && <p className="text-sm text-gray-500">Sem dados neste mês.</p>}
+            </div>
+          </div>
+        </section>
+
+        <div className="cards-scroll -mx-2 px-2 pb-6 pt-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
+        {lista.length ? (
+          <section className="grid gap-6 [perspective:1400px] md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 min-[2000px]:grid-cols-5">
+            {lista.map((l) => <Card key={l.id} l={l} onView={setVer} onEdit={setForm} onDelete={setExcluir} />)}
+          </section>
+        ) : (
+          <div className="rounded-xl border border-dashed border-gray-300 bg-white p-10 text-center text-gray-500">
+            {busca ? "Nenhum levantamento encontrado para esta busca." : "Nenhum levantamento neste mês. Clique em “Novo levantamento / obra” para começar."}
+          </div>
+        )}
+        </div>
+      </main>
+
+      {form && <FormLevantamento inicial={form === "novo" ? null : form} clientes={clientes} onClose={() => setForm(null)} onSave={salvar} />}
+      {ver && <ModalVisualizar l={ver} onClose={() => setVer(null)} />}
+      {painel === "usuarios" && master && <ModalUsuarios usuarioAtual={user} onClose={() => setPainel(null)} />}
+      {painel === "auditoria" && master && <ModalAuditoria onClose={() => setPainel(null)} />}
+      {excluir && (
+        <Modal title="Excluir levantamento" onClose={() => setExcluir(null)}>
+          <p className="text-sm">Tem certeza que deseja excluir o levantamento <b>#{excluir.numero} - {excluir.cliente}</b>? Esta ação não pode ser desfeita e ficará registrada na auditoria.</p>
+          <div className="mt-5 flex justify-end gap-2">
+            <button className={btnGhost} onClick={() => setExcluir(null)}>Cancelar</button>
+            <button className={btnPrimary} onClick={confirmarExclusao}><Trash2 size={16} />Excluir</button>
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}
