@@ -12,4 +12,8 @@ import tailwindcss from '@tailwindcss/vite'
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  base: '/Levantamentos_De_Quantitativos/',
 })
+
+
+
