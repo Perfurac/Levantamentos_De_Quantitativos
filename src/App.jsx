@@ -7,7 +7,7 @@ import {
 } from "firebase/firestore";
 import {
   Plus, Search, Pencil, Trash2, LogOut, Users, History, X, Check, CheckCircle2,
-  XCircle, Clock, FileText, BarChart3, Eye, EyeOff, FileDown, MapPin, Calendar, User, Lock, HardHat, AlertTriangle, Send, Trophy,
+  XCircle, Clock, FileText, BarChart3, Eye, EyeOff, FileDown, Mail, Phone, RefreshCw, MapPin, Calendar, User, Lock, HardHat, AlertTriangle, Send, Trophy,
 } from "lucide-react";
 
 /* ───────────── Firebase ───────────── */
@@ -30,6 +30,13 @@ const RED = "#af1e24";
 const SERVICOS = ["Hélice Contínua", "Perfil Metálico", "Escavada", "Tirante", "Reforço",
   "Parede Diafragma", "Solo Grampeado", "Longarinas", "Raiz", "Pré Moldado", "Aluguel de Bombas"];
 const PRECIFICADORES = ["Angela", "Alberto"];
+const SERVICO_COR = {
+  "Hélice Contínua": "#2563eb", "Perfil Metálico": "#475569", "Escavada": "#92400e", "Tirante": "#7c3aed",
+  "Reforço": "#0d9488", "Parede Diafragma": "#db2777", "Solo Grampeado": "#4d7c0f", "Longarinas": "#ea580c",
+  "Raiz": "#0891b2", "Pré Moldado": "#c026d3", "Aluguel de Bombas": "#ca8a04",
+};
+const corServico = (sv) => SERVICO_COR[sv] || "#475569";
+const EXTRAS = { precificadores: [], solicitante: "", email: "", telefone: "", temProjeto: false, temSondagem: false, revisao: false, dataAprovacao: "" };
 const STATUS = ["Em Análise", "Aprovado", "Reprovado"];
 const STATUS_SEL = {
   "Em Análise": "border-amber-500 bg-amber-400 text-[#111111]",
@@ -135,11 +142,22 @@ function Login({ onLogin }) {
   );
 }
 
+const Toggle = ({ checked, onChange, children }) => (
+  <label className={`flex cursor-pointer items-center gap-2 rounded-xl border px-3.5 py-2.5 text-sm font-medium shadow-sm transition hover:-translate-y-0.5 ${checked ? "border-[#af1e24] bg-[#af1e24]/10 text-[#af1e24]" : "border-gray-200 bg-white text-[#1f1f1f]"}`}>
+    <input type="checkbox" className="h-4 w-4 accent-[#af1e24]" checked={checked} onChange={(e) => onChange(e.target.checked)} />{children}
+  </label>
+);
+const Pill = ({ ok, sim, nao }) => (
+  <span className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold ${ok ? "bg-green-100 text-green-800" : "bg-red-50 text-[#af1e24]"}`}>
+    {ok ? <Check size={12} /> : <X size={12} />}{ok ? sim : nao}
+  </span>
+);
+
 /* ───────────── Formulário de levantamento ───────────── */
 function FormLevantamento({ inicial, clientes, onClose, onSave }) {
-  const [f, setF] = useState(inicial ? { precificadores: [], ...inicial } : {
+  const [f, setF] = useState(inicial ? { ...EXTRAS, ...inicial } : {
     numero: "", cliente: "", endereco: "", dataPedido: hoje(), dataLevantamento: "",
-    precificacao: false, precificadores: [], dataPrecificacao: "", servicos: [], status: "Em Análise",
+    precificacao: false, ...EXTRAS, dataPrecificacao: "", servicos: [], status: "Em Análise",
     tipoAprovacao: "total", aprovados: [], motivoReprovacao: "",
   });
   const [erro, setErro] = useState("");
@@ -172,6 +190,16 @@ function FormLevantamento({ inicial, clientes, onClose, onSave }) {
           </Campo>
         </div>
         <Campo label="Endereço da obra"><input className={inputCls} value={f.endereco} onChange={(e) => set("endereco", e.target.value)} required /></Campo>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Campo label="Nome do solicitante"><input className={inputCls} value={f.solicitante} onChange={(e) => set("solicitante", e.target.value)} /></Campo>
+          <Campo label="E-mail"><input type="email" className={inputCls} value={f.email} onChange={(e) => set("email", e.target.value)} placeholder="nome@empresa.com" /></Campo>
+          <Campo label="Telefone"><input type="tel" className={inputCls} value={f.telefone} onChange={(e) => set("telefone", e.target.value)} placeholder="(00) 00000-0000" /></Campo>
+        </div>
+        <div className="flex flex-wrap gap-3">
+          <Toggle checked={f.temProjeto} onChange={(v) => set("temProjeto", v)}>Projeto recebido</Toggle>
+          <Toggle checked={f.temSondagem} onChange={(v) => set("temSondagem", v)}>Sondagem recebida</Toggle>
+          <Toggle checked={f.revisao} onChange={(v) => set("revisao", v)}><RefreshCw size={14} />É uma revisão</Toggle>
+        </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <Campo label="Data do pedido"><input type="date" className={inputCls} value={f.dataPedido} onChange={(e) => set("dataPedido", e.target.value)} required /></Campo>
           <Campo label="Data do levantamento"><input type="date" className={inputCls} value={f.dataLevantamento} onChange={(e) => set("dataLevantamento", e.target.value)} /></Campo>
@@ -211,7 +239,8 @@ function FormLevantamento({ inicial, clientes, onClose, onSave }) {
               const on = f.servicos.includes(s);
               return (
                 <button type="button" key={s} onClick={() => toggleServico(s)}
-                  className={`rounded-full border px-3.5 py-1.5 text-sm shadow-sm transition hover:-translate-y-0.5 ${on ? "border-[#af1e24] bg-[#af1e24] text-white" : "border-gray-300 bg-white text-[#1f1f1f] hover:border-[#af1e24]"}`}>
+                  style={on ? { backgroundColor: corServico(s), borderColor: corServico(s), color: "#fff" } : { borderColor: corServico(s), color: corServico(s) }}
+                  className="rounded-full border-2 bg-white px-3.5 py-1.5 text-sm font-semibold shadow-sm transition hover:-translate-y-0.5">
                   {on && <Check size={12} className="mr-1 inline" />}{s}
                 </button>
               );
@@ -223,7 +252,7 @@ function FormLevantamento({ inicial, clientes, onClose, onSave }) {
           <p className="mb-2 text-sm font-medium">Status</p>
           <div className="flex flex-wrap gap-2">
             {STATUS.map((s) => (
-              <button type="button" key={s} onClick={() => set("status", s)}
+              <button type="button" key={s} onClick={() => setF((p) => ({ ...p, status: s, dataAprovacao: s === "Aprovado" && !p.dataAprovacao ? hoje() : p.dataAprovacao }))}
                 className={`rounded-xl border px-5 py-2.5 text-sm font-semibold shadow-sm transition hover:-translate-y-0.5 ${f.status === s ? STATUS_SEL[s] + " shadow-lg" : "border-gray-200 bg-white hover:bg-gray-100"}`}>{s}</button>
             ))}
           </div>
@@ -231,6 +260,8 @@ function FormLevantamento({ inicial, clientes, onClose, onSave }) {
 
         {f.status === "Aprovado" && (
           <div className="space-y-3 rounded-xl border border-gray-200 bg-[#f8f9fa] p-3.5">
+            <div className="max-w-xs"><Campo label="Data de aprovação da proposta">
+              <input type="date" className={inputCls} value={f.dataAprovacao} onChange={(e) => set("dataAprovacao", e.target.value)} required /></Campo></div>
             <div className="flex flex-wrap gap-4 text-sm">
               {[["total", "Aprovação total (todos os serviços)"], ["parcial", "Aprovação parcial"]].map(([v, l]) => (
                 <label key={v} className="flex cursor-pointer items-center gap-2">
@@ -349,7 +380,7 @@ function ModalVisualizar({ l, onClose }) {
     </div>
   );
   return (
-    <Modal title={`Levantamento #${l.numero}`} onClose={onClose} wide logo>
+    <Modal title={`Levantamento #${l.numero}${l.revisao ? " (Revisão)" : ""}`} onClose={onClose} wide logo>
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-2xl font-extrabold text-[#111111]">{l.cliente}</h3>
@@ -362,6 +393,19 @@ function ModalVisualizar({ l, onClose }) {
           <Linha icon={Calendar} label="Data do pedido">{fmtData(l.dataPedido)}</Linha>
           <Linha icon={Calendar} label="Data do levantamento">{fmtData(l.dataLevantamento)}</Linha>
         </div>
+        {(l.solicitante || l.email || l.telefone) && (
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Linha icon={User} label="Solicitante">{l.solicitante || "—"}</Linha>
+            <Linha icon={Mail} label="E-mail">{l.email ? <a href={`mailto:${l.email}`} className="break-all text-[#af1e24] underline">{l.email}</a> : "—"}</Linha>
+            <Linha icon={Phone} label="Telefone">{l.telefone || "—"}</Linha>
+          </div>
+        )}
+        <div className="flex flex-wrap gap-2">
+          <Pill ok={l.temProjeto} sim="Projeto recebido" nao="Aguardando projeto" />
+          <Pill ok={l.temSondagem} sim="Sondagem recebida" nao="Aguardando sondagem" />
+          {l.revisao && <span className="inline-flex items-center gap-1 rounded-lg bg-[#111111] px-2 py-1 text-xs font-semibold text-white"><RefreshCw size={12} />Revisão</span>}
+        </div>
+        {l.status === "Aprovado" && l.dataAprovacao && <Linha icon={CheckCircle2} label="Data de aprovação da proposta">{fmtData(l.dataAprovacao)}</Linha>}
         {l.precificacao ? (
           <p className="flex items-center gap-2 rounded-xl bg-yellow-300 px-3 py-2 text-sm font-bold text-[#111111] ring-2 ring-yellow-400">
             <Send size={15} />Enviada p/ precificação{l.precificadores?.length ? ": " + l.precificadores.join(" e ") : ""}{l.dataPrecificacao ? " em " + fmtData(l.dataPrecificacao) : ""}
@@ -375,7 +419,7 @@ function ModalVisualizar({ l, onClose }) {
             {l.servicos.map((sv) => {
               const aprov = parcial && l.aprovados?.includes(sv);
               return (
-                <span key={sv} className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-sm shadow-sm ${aprov ? "border-green-600 bg-green-600 font-semibold text-white" : "border-gray-300 bg-white"}`}>
+                <span key={sv} style={{ backgroundColor: corServico(sv), opacity: parcial && !aprov ? 0.45 : 1 }} className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-sm font-semibold text-white shadow-sm ${aprov ? "ring-2 ring-green-500 ring-offset-1" : ""}`}>
                   {aprov && <Check size={13} />}{sv}
                 </span>
               );
@@ -422,7 +466,7 @@ function Card({ l, onView, onEdit, onDelete }) {
         transformStyle: "preserve-3d",
         transition: t.on ? "transform .08s linear, box-shadow .2s" : "transform .45s cubic-bezier(.2,.8,.2,1), box-shadow .3s",
       }}
-      className={`relative flex flex-col overflow-hidden rounded-3xl border border-white bg-gradient-to-br from-white via-white to-[#eceef1] p-6 pt-7 ring-1 ring-black/5 ${
+      className={`relative flex flex-col overflow-hidden rounded-3xl border border-white bg-gradient-to-br from-white via-white to-[#eceef1] p-5 pt-6 ring-1 ring-black/5 ${
         t.on
           ? "shadow-[0_2px_0_#fff_inset,0_30px_50px_-18px_rgba(17,17,17,.45),0_12px_20px_-10px_rgba(175,30,36,.30)]"
           : "shadow-[0_2px_0_#fff_inset,0_12px_24px_-12px_rgba(17,17,17,.35),0_2px_4px_rgba(17,17,17,.06)]"
@@ -433,7 +477,7 @@ function Card({ l, onView, onEdit, onDelete }) {
         <div className="flex min-w-0 items-center gap-3">
           <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#2a2a2a] to-[#111111] text-lg font-extrabold text-white shadow-lg ring-2 ring-[#af1e24]/40">{(l.cliente || "?").charAt(0).toUpperCase()}</span>
           <div className="min-w-0">
-          <p className="text-xs font-bold text-[#af1e24]">Levantamento #{l.numero}</p>
+          <p className="text-xs font-bold text-[#af1e24]">Levantamento #{l.numero}{l.revisao && <span className="ml-2 inline-flex items-center gap-1 rounded bg-[#111111] px-1.5 py-0.5 text-[10px] font-bold text-white"><RefreshCw size={10} />REVISÃO</span>}</p>
           <h3 className="break-words text-xl font-extrabold leading-tight text-[#111111]">{l.cliente}</h3>
           </div>
         </div>
@@ -442,10 +486,24 @@ function Card({ l, onView, onEdit, onDelete }) {
         </span>
       </div>
 
-      <div style={{ transform: "translateZ(14px)" }} className="mt-4 space-y-1.5 text-sm text-gray-700">
-        <p className="flex gap-2"><MapPin size={15} className="mt-0.5 shrink-0 text-[#af1e24]" />{l.endereco}</p>
+      <div style={{ transform: "translateZ(14px)" }} className="mt-3 space-y-1 text-sm text-gray-700">
+        <p title={l.endereco} className="flex items-start gap-2 rounded-lg border-l-4 border-[#af1e24]/70 bg-[#af1e24]/[0.07] px-2.5 py-1 text-[13px] font-semibold leading-snug text-[#1f1f1f]"><MapPin size={14} className="mt-0.5 shrink-0 text-[#af1e24]" /><span className="line-clamp-2">{l.endereco}</span></p>
         <p className="flex gap-2"><Calendar size={15} className="mt-0.5 shrink-0 text-[#af1e24]" />
           Pedido {fmtData(l.dataPedido)} · Levantamento {fmtData(l.dataLevantamento)}</p>
+        {l.status === "Aprovado" && l.dataAprovacao && (
+          <p className="flex gap-2 font-semibold text-green-700"><CheckCircle2 size={15} className="mt-0.5 shrink-0" />Proposta aprovada em {fmtData(l.dataAprovacao)}</p>
+        )}
+        {(l.solicitante || l.telefone || l.email) && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 rounded-lg bg-[#f8f9fa] px-2.5 py-1.5 text-xs ring-1 ring-black/5">
+            {l.solicitante && <p className="flex items-center gap-2 font-semibold text-[#111111]"><User size={13} className="shrink-0 text-[#af1e24]" />{l.solicitante}</p>}
+            {l.telefone && <p className="flex items-center gap-2"><Phone size={13} className="shrink-0 text-[#af1e24]" />{l.telefone}</p>}
+            {l.email && <p className="flex items-center gap-2 break-all"><Mail size={13} className="shrink-0 text-[#af1e24]" />{l.email}</p>}
+          </div>
+        )}
+        <div className="flex flex-wrap gap-2 pt-0.5">
+          <Pill ok={l.temProjeto} sim="Projeto recebido" nao="Aguardando projeto" />
+          <Pill ok={l.temSondagem} sim="Sondagem recebida" nao="Aguardando sondagem" />
+        </div>
         {l.precificacao ? (
           <p className="flex items-center gap-2 rounded-xl bg-yellow-300 px-3 py-2 font-bold text-[#111111] shadow-[0_6px_16px_-6px_rgba(175,30,36,.55)] ring-2 ring-yellow-400">
             <span className="relative flex h-2.5 w-2.5 shrink-0"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#af1e24] opacity-75" /><span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-[#af1e24]" /></span>
@@ -457,11 +515,11 @@ function Card({ l, onView, onEdit, onDelete }) {
         )}
       </div>
 
-      <div style={{ transform: "translateZ(20px)" }} className="mt-4 flex flex-wrap gap-1.5">
+      <div style={{ transform: "translateZ(20px)" }} className="mt-3 flex flex-wrap gap-1.5">
         {l.servicos.map((s) => {
           const aprov = parcial && l.aprovados?.includes(s);
           return (
-            <span key={s} className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs shadow-sm ${aprov ? "border-green-600 bg-green-600 font-semibold text-white" : "border-gray-300 bg-white text-[#1f1f1f]"}`}>
+            <span key={s} style={{ backgroundColor: corServico(s), opacity: parcial && !aprov ? 0.45 : 1 }} className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-white shadow-sm ${aprov ? "ring-2 ring-green-500 ring-offset-1" : ""}`}>
               {aprov && <Check size={12} />}{s}
             </span>
           );
@@ -472,7 +530,7 @@ function Card({ l, onView, onEdit, onDelete }) {
         <p style={{ transform: "translateZ(10px)" }} className="mt-3 rounded-xl border border-gray-200 bg-white p-2.5 text-sm text-gray-700 shadow-inner"><b>Motivo:</b> {l.motivoReprovacao}</p>
       )}
 
-      <div style={{ transform: "translateZ(18px)" }} className="mt-auto flex items-end justify-between gap-2 pt-5">
+      <div style={{ transform: "translateZ(18px)" }} className="mt-auto flex items-end justify-between gap-2 pt-3">
         <p className="text-xs text-gray-500">
           Criado por {l.criadoPor}<br />
           {l.editadoPor && <>Última edição: {l.editadoPor}</>}
@@ -555,7 +613,7 @@ tbody tr:nth-child(even){background:#f8f9fa}
 
 <h2>Ranking de serviços cotados</h2>
 ${rank.length ? `<table><thead><tr><th class="c">#</th><th>Serviço</th><th class="c">Cotações</th><th class="c">Aprovados</th><th class="c">% dos levantamentos</th><th>Volume</th></tr></thead><tbody>
-${rank.map(([sv, st], i) => `<tr><td class="pos">${i + 1}º</td><td><b>${esc(sv)}</b></td><td class="c">${st.cot}</td><td class="c">${st.apr}</td><td class="c">${Math.round((st.cot / total) * 100)}%</td><td><div class="bar"><i style="width:${(st.cot / max) * 100}%"></i></div></td></tr>`).join("")}
+${rank.map(([sv, st], i) => `<tr><td class="pos">${i + 1}º</td><td><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${corServico(sv)};margin-right:6px"></span><b>${esc(sv)}</b></td><td class="c">${st.cot}</td><td class="c">${st.apr}</td><td class="c">${Math.round((st.cot / total) * 100)}%</td><td><div class="bar"><i style="width:${(st.cot / max) * 100}%;background:${corServico(sv)}"></i></div></td></tr>`).join("")}
 </tbody></table>` : `<p class="vazio">Sem serviços cotados no período.</p>`}
 
 <h2>Levantamentos do mês</h2>
@@ -563,7 +621,7 @@ ${rank.map(([sv, st], i) => `<tr><td class="pos">${i + 1}º</td><td><b>${esc(sv)
 ${ordenados.map((l) => {
   const parcial = l.status === "Aprovado" && l.tipoAprovacao === "parcial";
   const svs = l.servicos.map((sv) => esc(sv) + (parcial && l.aprovados?.includes(sv) ? " ✓" : "")).join(", ");
-  return `<tr><td><b>#${esc(l.numero)}</b></td><td>${esc(l.cliente)}</td><td>${esc(l.endereco)}</td><td>${fmtData(l.dataLevantamento)}</td><td>${svs}</td><td><span class="tag" style="${cor[l.status]}">${esc(l.status)}${l.status === "Aprovado" ? (parcial ? " parcial" : " total") : ""}</span></td></tr>`;
+  return `<tr><td><b>#${esc(l.numero)}</b>${l.revisao ? "<br><small>(Revisão)</small>" : ""}</td><td>${esc(l.cliente)}</td><td>${esc(l.endereco)}</td><td>${fmtData(l.dataLevantamento)}</td><td>${svs}</td><td><span class="tag" style="${cor[l.status]}">${esc(l.status)}${l.status === "Aprovado" ? (parcial ? " parcial" : " total") : ""}</span>${l.status === "Aprovado" && l.dataAprovacao ? `<br><small>${fmtData(l.dataAprovacao)}</small>` : ""}</td></tr>`;
 }).join("")}
 </tbody></table>
 <div class="ft"><span>Perfurac Engenharia de Fundações - Fides, Honor, Labor</span><span>Relatório de ${esc(periodo)}</span></div>
@@ -643,7 +701,7 @@ export default function App() {
   const doMes = useMemo(() => levs.filter((l) => mesDe(l) === mes), [levs, mes]);
   const lista = useMemo(() => {
     const q = busca.trim().toLowerCase();
-    return doMes.filter((l) => !q || [l.numero, l.cliente, l.endereco].some((v) => String(v).toLowerCase().includes(q)));
+    return doMes.filter((l) => !q || [l.numero, l.cliente, l.endereco, l.solicitante].some((v) => String(v).toLowerCase().includes(q)));
   }, [doMes, busca]);
 
   const ranking = useMemo(() => {
@@ -661,6 +719,9 @@ export default function App() {
       dataPedido: f.dataPedido, dataLevantamento: f.dataLevantamento,
       precificacao: f.precificacao, precificadores: f.precificacao ? f.precificadores : [], dataPrecificacao: f.precificacao ? f.dataPrecificacao : "",
       servicos: f.servicos, status: f.status,
+      solicitante: f.solicitante.trim(), email: f.email.trim(), telefone: f.telefone.trim(),
+      temProjeto: !!f.temProjeto, temSondagem: !!f.temSondagem, revisao: !!f.revisao,
+      dataAprovacao: f.status === "Aprovado" ? f.dataAprovacao : "",
       tipoAprovacao: f.status === "Aprovado" ? f.tipoAprovacao : "",
       aprovados: f.status === "Aprovado" ? (f.tipoAprovacao === "total" ? f.servicos : f.aprovados) : [],
       motivoReprovacao: f.status === "Reprovado" ? f.motivoReprovacao.trim() : "",
@@ -760,7 +821,7 @@ export default function App() {
               {ranking.slice(0, 5).map(([sv, n]) => (
                 <div key={sv} className="flex items-center gap-2 text-xs">
                   <span className="w-32 shrink-0 truncate font-semibold">{sv}</span>
-                  <div className="h-2 flex-1 rounded-full bg-gray-200 shadow-inner"><div className="h-2 rounded-full bg-gradient-to-r from-[#d62d34] to-[#af1e24] shadow" style={{ width: `${(n / maxRank) * 100}%` }} /></div>
+                  <div className="h-2 flex-1 rounded-full bg-gray-200 shadow-inner"><div className="h-2 rounded-full bg-gradient-to-r from-[#d62d34] to-[#af1e24] shadow" style={{ width: `${(n / maxRank) * 100}%`, background: corServico(sv) }} /></div>
                   <span className="w-5 text-right font-bold text-[#af1e24]">{n}</span>
                 </div>
               ))}
