@@ -148,8 +148,8 @@ const Toggle = ({ checked, onChange, children }) => (
   </label>
 );
 const Pill = ({ ok, sim, nao }) => (
-  <span className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold ${ok ? "bg-green-100 text-green-800" : "bg-red-50 text-[#af1e24]"}`}>
-    {ok ? <Check size={12} /> : <X size={12} />}{ok ? sim : nao}
+  <span className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${ok ? "bg-green-100 text-green-800" : "bg-red-50 text-[#af1e24]"}`}>
+    {ok ? <Check size={11} /> : <X size={11} />}{ok ? sim : nao}
   </span>
 );
 
@@ -466,60 +466,60 @@ function Card({ l, onView, onEdit, onDelete }) {
         transformStyle: "preserve-3d",
         transition: t.on ? "transform .08s linear, box-shadow .2s" : "transform .45s cubic-bezier(.2,.8,.2,1), box-shadow .3s",
       }}
-      className={`relative flex flex-col overflow-hidden rounded-3xl border border-white bg-gradient-to-br from-white via-white to-[#eceef1] p-5 pt-6 ring-1 ring-black/5 ${
+      className={`relative flex flex-col overflow-hidden rounded-2xl border border-white bg-gradient-to-br from-white via-white to-[#eceef1] p-3.5 pt-4 ring-1 ring-black/5 ${
         t.on
           ? "shadow-[0_2px_0_#fff_inset,0_30px_50px_-18px_rgba(17,17,17,.45),0_12px_20px_-10px_rgba(175,30,36,.30)]"
           : "shadow-[0_2px_0_#fff_inset,0_12px_24px_-12px_rgba(17,17,17,.35),0_2px_4px_rgba(17,17,17,.06)]"
       }`}
     >
-      <div className="absolute inset-x-0 top-0 h-1.5 bg-[#af1e24]" />
+      <div className="absolute inset-x-0 top-0 h-1 bg-[#af1e24]" />
       <div style={{ transform: "translateZ(26px)" }} className="flex items-start justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-3">
-          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#2a2a2a] to-[#111111] text-lg font-extrabold text-white shadow-lg ring-2 ring-[#af1e24]/40">{(l.cliente || "?").charAt(0).toUpperCase()}</span>
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#2a2a2a] to-[#111111] text-base font-extrabold text-white shadow-lg ring-2 ring-[#af1e24]/40">{(l.cliente || "?").charAt(0).toUpperCase()}</span>
           <div className="min-w-0">
-          <p className="text-xs font-bold text-[#af1e24]">Levantamento #{l.numero}{l.revisao && <span className="ml-2 inline-flex items-center gap-1 rounded bg-[#111111] px-1.5 py-0.5 text-[10px] font-bold text-white"><RefreshCw size={10} />REVISÃO</span>}</p>
-          <h3 className="break-words text-xl font-extrabold leading-tight text-[#111111]">{l.cliente}</h3>
+          <p className="text-[11px] font-bold text-[#af1e24]">Levantamento #{l.numero}{l.revisao && <span className="ml-2 inline-flex items-center gap-1 rounded bg-[#111111] px-1.5 py-0.5 text-[10px] font-bold text-white"><RefreshCw size={10} />REVISÃO</span>}</p>
+          <h3 className="break-words text-base font-extrabold leading-tight text-[#111111]">{l.cliente}</h3>
           </div>
         </div>
-        <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold shadow-md ${badgeCls}`}>
+        <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold shadow-md ${badgeCls}`}>
           <Icon size={12} />{l.status}{l.status === "Aprovado" && (parcial ? " parcial" : " total")}
         </span>
       </div>
 
-      <div style={{ transform: "translateZ(14px)" }} className="mt-3 space-y-1 text-sm text-gray-700">
-        <p title={l.endereco} className="flex items-start gap-2 rounded-lg border-l-4 border-[#af1e24]/70 bg-[#af1e24]/[0.07] px-2.5 py-1 text-[13px] font-semibold leading-snug text-[#1f1f1f]"><MapPin size={14} className="mt-0.5 shrink-0 text-[#af1e24]" /><span className="line-clamp-2">{l.endereco}</span></p>
-        <p className="flex gap-2"><Calendar size={15} className="mt-0.5 shrink-0 text-[#af1e24]" />
+      <div style={{ transform: "translateZ(14px)" }} className="mt-2 space-y-1 text-xs text-gray-700">
+        <p title={l.endereco} className="flex items-start gap-2 rounded-lg border-l-4 border-[#af1e24]/70 bg-[#af1e24]/[0.07] px-2 py-0.5 text-xs font-semibold leading-snug text-[#1f1f1f]"><MapPin size={13} className="mt-0.5 shrink-0 text-[#af1e24]" /><span className="line-clamp-2">{l.endereco}</span></p>
+        <p className="flex gap-2"><Calendar size={13} className="mt-0.5 shrink-0 text-[#af1e24]" />
           Pedido {fmtData(l.dataPedido)} · Levantamento {fmtData(l.dataLevantamento)}</p>
         {l.status === "Aprovado" && l.dataAprovacao && (
-          <p className="flex gap-2 font-semibold text-green-700"><CheckCircle2 size={15} className="mt-0.5 shrink-0" />Proposta aprovada em {fmtData(l.dataAprovacao)}</p>
+          <p className="flex gap-2 font-semibold text-green-700"><CheckCircle2 size={13} className="mt-0.5 shrink-0" />Proposta aprovada em {fmtData(l.dataAprovacao)}</p>
         )}
         {(l.solicitante || l.telefone || l.email) && (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 rounded-lg bg-[#f8f9fa] px-2.5 py-1.5 text-xs ring-1 ring-black/5">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 rounded-lg bg-[#f8f9fa] px-2 py-1 text-[11px] ring-1 ring-black/5">
             {l.solicitante && <p className="flex items-center gap-2 font-semibold text-[#111111]"><User size={13} className="shrink-0 text-[#af1e24]" />{l.solicitante}</p>}
             {l.telefone && <p className="flex items-center gap-2"><Phone size={13} className="shrink-0 text-[#af1e24]" />{l.telefone}</p>}
             {l.email && <p className="flex items-center gap-2 break-all"><Mail size={13} className="shrink-0 text-[#af1e24]" />{l.email}</p>}
           </div>
         )}
-        <div className="flex flex-wrap gap-2 pt-0.5">
+        <div className="flex flex-wrap gap-1.5">
           <Pill ok={l.temProjeto} sim="Projeto recebido" nao="Aguardando projeto" />
           <Pill ok={l.temSondagem} sim="Sondagem recebida" nao="Aguardando sondagem" />
         </div>
         {l.precificacao ? (
-          <p className="flex items-center gap-2 rounded-xl bg-yellow-300 px-3 py-2 font-bold text-[#111111] shadow-[0_6px_16px_-6px_rgba(175,30,36,.55)] ring-2 ring-yellow-400">
+          <p className="flex items-center gap-2 rounded-lg bg-yellow-300 px-2.5 py-1 font-bold text-[#111111] shadow-[0_6px_16px_-6px_rgba(175,30,36,.55)] ring-2 ring-yellow-400">
             <span className="relative flex h-2.5 w-2.5 shrink-0"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#af1e24] opacity-75" /><span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-[#af1e24]" /></span>
-            <Send size={15} className="shrink-0" />
+            <Send size={13} className="shrink-0" />
             Enviada p/ precificação{l.precificadores?.length ? ": " + l.precificadores.join(" e ") : ""}{l.dataPrecificacao ? " em " + fmtData(l.dataPrecificacao) : ""}
           </p>
         ) : (
-          <p className="flex gap-2"><Send size={15} className="mt-0.5 shrink-0 text-gray-400" />Não enviada p/ precificação</p>
+          <p className="flex gap-2"><Send size={13} className="mt-0.5 shrink-0 text-gray-400" />Não enviada p/ precificação</p>
         )}
       </div>
 
-      <div style={{ transform: "translateZ(20px)" }} className="mt-3 flex flex-wrap gap-1.5">
+      <div style={{ transform: "translateZ(20px)" }} className="mt-2 flex flex-wrap gap-1">
         {l.servicos.map((s) => {
           const aprov = parcial && l.aprovados?.includes(s);
           return (
-            <span key={s} style={{ backgroundColor: corServico(s), opacity: parcial && !aprov ? 0.45 : 1 }} className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-white shadow-sm ${aprov ? "ring-2 ring-green-500 ring-offset-1" : ""}`}>
+            <span key={s} style={{ backgroundColor: corServico(s), opacity: parcial && !aprov ? 0.45 : 1 }} className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold text-white shadow-sm ${aprov ? "ring-2 ring-green-500 ring-offset-1" : ""}`}>
               {aprov && <Check size={12} />}{s}
             </span>
           );
@@ -527,18 +527,18 @@ function Card({ l, onView, onEdit, onDelete }) {
       </div>
 
       {l.status === "Reprovado" && (
-        <p style={{ transform: "translateZ(10px)" }} className="mt-3 rounded-xl border border-gray-200 bg-white p-2.5 text-sm text-gray-700 shadow-inner"><b>Motivo:</b> {l.motivoReprovacao}</p>
+        <p style={{ transform: "translateZ(10px)" }} className="mt-2 rounded-lg border border-gray-200 bg-white p-2 text-xs text-gray-700 shadow-inner"><b>Motivo:</b> {l.motivoReprovacao}</p>
       )}
 
-      <div style={{ transform: "translateZ(18px)" }} className="mt-auto flex items-end justify-between gap-2 pt-3">
-        <p className="text-xs text-gray-500">
+      <div style={{ transform: "translateZ(18px)" }} className="mt-auto flex items-end justify-between gap-2 pt-2">
+        <p className="text-[11px] leading-tight text-gray-500">
           Criado por {l.criadoPor}<br />
           {l.editadoPor && <>Última edição: {l.editadoPor}</>}
         </p>
         <div className="flex gap-1.5">
-          <button onClick={() => onView(l)} className="rounded-xl border border-gray-300 bg-white p-2 shadow-sm transition hover:-translate-y-0.5 hover:bg-[#111111] hover:text-white hover:shadow-md" aria-label="Visualizar" title="Visualizar"><Eye size={16} /></button>
-          <button onClick={() => onEdit(l)} className="rounded-xl border border-gray-300 bg-white p-2 shadow-sm transition hover:-translate-y-0.5 hover:bg-[#111111] hover:text-white hover:shadow-md" aria-label="Editar"><Pencil size={16} /></button>
-          <button onClick={() => onDelete(l)} className="rounded-xl border border-gray-300 bg-white p-2 text-[#af1e24] shadow-sm transition hover:-translate-y-0.5 hover:bg-[#af1e24] hover:text-white hover:shadow-md" aria-label="Excluir"><Trash2 size={16} /></button>
+          <button onClick={() => onView(l)} className="rounded-lg border border-gray-300 bg-white p-1.5 shadow-sm transition hover:-translate-y-0.5 hover:bg-[#111111] hover:text-white hover:shadow-md" aria-label="Visualizar" title="Visualizar"><Eye size={14} /></button>
+          <button onClick={() => onEdit(l)} className="rounded-lg border border-gray-300 bg-white p-1.5 shadow-sm transition hover:-translate-y-0.5 hover:bg-[#111111] hover:text-white hover:shadow-md" aria-label="Editar"><Pencil size={14} /></button>
+          <button onClick={() => onDelete(l)} className="rounded-lg border border-gray-300 bg-white p-1.5 text-[#af1e24] shadow-sm transition hover:-translate-y-0.5 hover:bg-[#af1e24] hover:text-white hover:shadow-md" aria-label="Excluir"><Trash2 size={14} /></button>
         </div>
       </div>
     </article>
@@ -832,7 +832,7 @@ export default function App() {
 
         <div className="cards-scroll -mx-2 px-2 pb-6 pt-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
         {lista.length ? (
-          <section className="grid gap-6 [perspective:1400px] md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 min-[2000px]:grid-cols-5">
+          <section className="grid gap-4 [perspective:1400px] md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 min-[2000px]:grid-cols-5">
             {lista.map((l) => <Card key={l.id} l={l} onView={setVer} onEdit={setForm} onDelete={setExcluir} />)}
           </section>
         ) : (
