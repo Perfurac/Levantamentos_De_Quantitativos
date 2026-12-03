@@ -3,12 +3,13 @@ import { initializeApp } from "firebase/app";
 import { getAnalytics, isSupported } from "firebase/analytics";
 import {
   getFirestore, collection, doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc,
-  onSnapshot, query, orderBy, serverTimestamp,
+  onSnapshot, query, orderBy, serverTimestamp, increment,
 } from "firebase/firestore";
 import {
   Plus, Search, Pencil, Trash2, LogOut, Users, History, X, Check, CheckCircle2,
-  XCircle, Clock, FileText, BarChart3, Eye, EyeOff, FileDown, Mail, Phone, RefreshCw, MapPin, Calendar, User, Lock, HardHat, AlertTriangle, Send, Trophy,
+  XCircle, Clock, FileText, BarChart3, Eye, EyeOff, FileDown, Mail, Phone, RefreshCw, Ruler, MapPin, Calendar, User, Lock, HardHat, AlertTriangle, Send, Trophy,
 } from "lucide-react";
+//import Modal from "./Components/Modal/Modal";
 
 /* ───────────── Firebase ───────────── */
 const firebaseConfig = {
@@ -36,10 +37,39 @@ const SERVICO_COR = {
   "Raiz": "#0891b2", "Pré Moldado": "#c026d3", "Aluguel de Bombas": "#ca8a04",
 };
 const corServico = (sv) => SERVICO_COR[sv] || "#475569";
-const EXTRAS = { precificadores: [], solicitante: "", email: "", telefone: "", temProjeto: false, temSondagem: false, revisao: false, dataAprovacao: "" };
-const STATUS = ["Em Análise", "Aprovado", "Reprovado"];
+const UNIDADES = ["m", "un", "m²", "m³", "kg", "t", "diária", "mês"];
+const SERVICO_UN = {
+  "Hélice Contínua": "m", "Perfil Metálico": "m", "Escavada": "m", "Tirante": "un", "Reforço": "un",
+  "Parede Diafragma": "m²", "Solo Grampeado": "un", "Longarinas": "m", "Raiz": "m", "Pré Moldado": "m", "Aluguel de Bombas": "diária",
+};
+const SERVICO_TIPO = { "Hélice Contínua": "diametro", "Raiz": "diametro", "Escavada": "diametro", "Pré Moldado": "diametro", "Perfil Metálico": "tala" };
+const fmtN = (n) => Number(n).toLocaleString("pt-BR");
+const normQ = (q) => {
+  if (!q) return null;
+  if (Array.isArray(q.itens)) {
+    const t = Math.round(q.itens.reduce((a, i) => a + (Number(i.m) || 0), 0) * 100) / 100;
+    return t > 0 ? { qtd: t, un: "m" } : null;
+  }
+  return q.qtd !== "" && q.qtd != null && !isNaN(Number(q.qtd)) ? q : null;
+};
+const qtdValida = (q) => !!normQ(q);
+const qtdTxt = (q) => { const n = normQ(q); return n ? `${fmtN(n.qtd)} ${n.un}` : ""; };
+const somaQtd = (itens, sv) => {
+  const t = {};
+  itens.forEach((l) => { const n = normQ(l.quantidades?.[sv]); if (n) t[n.un] = (t[n.un] || 0) + Number(n.qtd); });
+  return Object.entries(t).map(([u, v]) => `${fmtN(Math.round(v * 100) / 100)} ${u}`).join(" + ");
+};
+const temQuant = (l) => Object.values(l.quantidades || {}).some((q) => normQ(q));
+const novoQ = (sv) => (SERVICO_TIPO[sv] ? { itens: [{ d: "", m: "" }] } : { qtd: "", un: SERVICO_UN[sv] || "un" });
+const qDe = (quant, sv) => {
+  const q = quant?.[sv];
+  if (SERVICO_TIPO[sv]) { if (q?.itens) return q; if (qtdValida(q)) return { itens: [{ d: "", m: String(q.qtd) }] }; return novoQ(sv); }
+  return q || novoQ(sv);
+};
+const EXTRAS = { quantidades: {}, precificadores: [], solicitante: "", email: "", telefone: "", temProjeto: false, temSondagem: false, revisao: false, dataAprovacao: "" };
+const STATUS = ["Cotada", "Aprovado", "Reprovado"];
 const STATUS_SEL = {
-  "Em Análise": "border-amber-500 bg-amber-400 text-[#111111]",
+  Cotada: "border-amber-500 bg-amber-400 text-[#111111]",
   Aprovado: "border-green-700 bg-green-600 text-white",
   Reprovado: "border-[#af1e24] bg-[#af1e24] text-white",
 };
@@ -103,7 +133,10 @@ function Login({ onLogin }) {
     try {
       const snap = await getDoc(doc(db, "usuarios", login.trim().toLowerCase()));
       if (!snap.exists() || snap.data().senha !== senha) setErro("Login ou senha incorretos.");
-      else onLogin({ id: snap.id, ...snap.data() });
+      else {
+        updateDoc(doc(db, "usuarios", snap.id), { ultimoAcesso: serverTimestamp(), totalAcessos: increment(1) }).catch(() => {});
+        onLogin({ id: snap.id, ...snap.data() });
+      }
     } catch (err) {
       setErro("Não foi possível conectar ao banco. Verifique as regras do Firestore.");
     }
@@ -154,10 +187,10 @@ const Pill = ({ ok, sim, nao }) => (
 );
 
 /* ───────────── Formulário de levantamento ───────────── */
-function FormLevantamento({ inicial, clientes, onClose, onSave }) {
+function FormLevantamento({ inicial, clientes, perfis, proximo, onClose, onSave }) {
   const [f, setF] = useState(inicial ? { ...EXTRAS, ...inicial } : {
-    numero: "", cliente: "", endereco: "", dataPedido: hoje(), dataLevantamento: "",
-    precificacao: false, ...EXTRAS, dataPrecificacao: "", servicos: [], status: "Em Análise",
+    numero: proximo, cliente: "", endereco: "", dataPedido: hoje(), dataLevantamento: "",
+    precificacao: false, ...EXTRAS, dataPrecificacao: "", servicos: [], status: "Cotada",
     tipoAprovacao: "total", aprovados: [], motivoReprovacao: "",
   });
   const [erro, setErro] = useState("");
@@ -166,8 +199,18 @@ function FormLevantamento({ inicial, clientes, onClose, onSave }) {
 
   const toggleServico = (s) => {
     const novos = f.servicos.includes(s) ? f.servicos.filter((x) => x !== s) : [...f.servicos, s];
-    setF((p) => ({ ...p, servicos: novos, aprovados: p.aprovados.filter((a) => novos.includes(a)) }));
+    setF((p) => {
+      const q = { ...p.quantidades };
+      if (novos.includes(s)) q[s] = q[s] || novoQ(s);
+      else delete q[s];
+      return { ...p, servicos: novos, aprovados: p.aprovados.filter((a) => novos.includes(a)), quantidades: q };
+    });
   };
+  const upd = (sv, fn) => setF((p) => ({ ...p, quantidades: { ...p.quantidades, [sv]: fn(qDe(p.quantidades, sv)) } }));
+  const setQtd = (sv, campo, v) => upd(sv, (q) => ({ ...q, [campo]: v }));
+  const setItem = (sv, i, campo, v) => upd(sv, (q) => ({ itens: q.itens.map((it, j) => (j === i ? { ...it, [campo]: v } : it)) }));
+  const addItem = (sv) => upd(sv, (q) => ({ itens: [...q.itens, { d: "", m: "" }] }));
+  const delItem = (sv, i) => upd(sv, (q) => ({ itens: q.itens.filter((_, j) => j !== i) }));
 
   const salvar = (e) => {
     e.preventDefault();
@@ -183,10 +226,11 @@ function FormLevantamento({ inicial, clientes, onClose, onSave }) {
     <Modal title={inicial ? "Editar levantamento" : "Novo levantamento / obra"} onClose={onClose} wide>
       <form onSubmit={salvar} className="space-y-4">
         <div className="grid gap-4 sm:grid-cols-2">
-          <Campo label="Número do levantamento"><input className={inputCls} value={f.numero} onChange={(e) => set("numero", e.target.value)} required /></Campo>
+          <Campo label="Número do levantamento (automático, editável)"><input className={inputCls} value={f.numero} onChange={(e) => set("numero", e.target.value)} required /></Campo>
           <Campo label="Cliente">
             <input className={inputCls} list="lista-clientes" value={f.cliente} onChange={(e) => set("cliente", e.target.value)} placeholder="Escolha ou digite um novo" required />
             <datalist id="lista-clientes">{clientes.map((c) => <option key={c} value={c} />)}</datalist>
+            <datalist id="perfis-usados">{perfis.map((x) => <option key={x} value={x} />)}</datalist>
           </Campo>
         </div>
         <Campo label="Endereço da obra"><input className={inputCls} value={f.endereco} onChange={(e) => set("endereco", e.target.value)} required /></Campo>
@@ -246,6 +290,51 @@ function FormLevantamento({ inicial, clientes, onClose, onSave }) {
               );
             })}
           </div>
+          {f.servicos.length > 0 && (
+            <div className="mt-3 space-y-2 rounded-xl border border-gray-200 bg-[#f8f9fa] p-3">
+              <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Quantitativo por serviço (opcional)</p>
+              <div className="grid gap-2 lg:grid-cols-2">
+                {f.servicos.map((sv) => {
+                  const tipo = SERVICO_TIPO[sv];
+                  const q = qDe(f.quantidades, sv);
+                  return (
+                    <div key={sv} className="rounded-lg bg-white p-2.5 shadow-sm ring-1 ring-black/5" style={{ borderLeft: `4px solid ${corServico(sv)}` }}>
+                      <div className="mb-2 flex items-center justify-between gap-2 text-sm font-semibold">
+                        <span>{sv}</span>
+                        {tipo && <span className="rounded-full px-2 py-0.5 text-xs text-white" style={{ backgroundColor: corServico(sv) }}>Total: {qtdTxt(q) || "0 m"}</span>}
+                      </div>
+                      {tipo ? (
+                        <>
+                          <div className="mb-1 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide text-gray-500">
+                            <span style={{ flex: tipo === "tala" ? 2 : 1 }}>{tipo === "tala" ? "Nome da tala / perfil" : "Diâmetro (cm)"}</span>
+                            <span style={{ flex: 1 }}>Metragem (m)</span>
+                            <span style={{ width: 30 }} />
+                          </div>
+                          {q.itens.map((it, i) => (
+                            <div key={i} className="mb-1.5 flex items-center gap-2">
+                              {tipo === "diametro"
+                                ? <input type="number" min="0" step="any" inputMode="decimal" placeholder="Ex.: 40" aria-label="Diâmetro em centímetros" className={inputCls + " min-w-0 py-1.5"} style={{ flex: 1 }} value={it.d} onChange={(e) => setItem(sv, i, "d", e.target.value)} />
+                                : <input type="text" list="perfis-usados" autoComplete="off" placeholder="Tala / perfil (ex.: W250X32)" aria-label="Nome da tala ou perfil" className={inputCls + " min-w-0 py-1.5 uppercase placeholder:normal-case"} style={{ flex: 2 }} value={it.d ?? ""} onChange={(e) => setItem(sv, i, "d", e.target.value.toUpperCase())} />}
+                              <input type="number" min="0" step="any" inputMode="decimal" placeholder="Ex.: 120" aria-label="Metragem" className={inputCls + " min-w-0 py-1.5"} style={{ flex: 1 }} value={it.m} onChange={(e) => setItem(sv, i, "m", e.target.value)} />
+                              <button type="button" onClick={() => delItem(sv, i)} disabled={q.itens.length === 1} aria-label="Remover linha" className="rounded-lg p-1.5 text-gray-400 hover:bg-red-50 hover:text-[#af1e24] disabled:opacity-30"><Trash2 size={15} /></button>
+                            </div>
+                          ))}
+                          <button type="button" onClick={() => addItem(sv)} className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-[#af1e24] hover:underline"><Plus size={13} />{tipo === "tala" ? "Adicionar tala" : "Adicionar diâmetro"}</button>
+                        </>
+                      ) : (
+                        <div className="flex items-center gap-2">
+                          <input type="number" min="0" step="any" inputMode="decimal" placeholder="0" aria-label={`Quantidade de ${sv}`} className={inputCls + " py-1.5"} value={q.qtd} onChange={(e) => setQtd(sv, "qtd", e.target.value)} />
+                          <select aria-label={`Unidade de ${sv}`} className={inputCls + " py-1.5"} style={{ width: 96 }} value={q.un} onChange={(e) => setQtd(sv, "un", e.target.value)}>
+                            {UNIDADES.map((u) => <option key={u} value={u}>{u}</option>)}
+                          </select>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
 
         <div>
@@ -334,9 +423,10 @@ function ModalUsuarios({ usuarioAtual, onClose }) {
         </div>
       </form>
       <div className="mt-5 divide-y divide-gray-200 rounded-lg border border-gray-200">
-        {lista.map((u) => (
+        {[...lista].sort((a, b) => (b.ultimoAcesso?.seconds || 0) - (a.ultimoAcesso?.seconds || 0)).map((u) => (
           <div key={u.id} className="flex items-center justify-between px-3 py-2 text-sm">
-            <div><p className="font-medium">{u.nome}</p><p className="text-gray-500">@{u.login}</p></div>
+            <div><p className="font-medium">{u.nome}</p><p className="text-gray-500">@{u.login}</p>
+              <p className="flex items-center gap-1 text-xs text-gray-500"><Clock size={12} />{u.ultimoAcesso ? `Último acesso: ${fmtTs(u.ultimoAcesso)}` : "Nunca acessou"}{u.totalAcessos ? ` · ${u.totalAcessos} ${u.totalAcessos === 1 ? "acesso" : "acessos"}` : ""}</p></div>
             <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${u.perfil === "master" ? "bg-[#af1e24] text-white" : "bg-gray-200 text-[#1f1f1f]"}`}>
               {u.perfil === "master" ? "Master" : "Comum"}</span>
           </div>
@@ -420,7 +510,7 @@ function ModalVisualizar({ l, onClose }) {
               const aprov = parcial && l.aprovados?.includes(sv);
               return (
                 <span key={sv} style={{ backgroundColor: corServico(sv), opacity: parcial && !aprov ? 0.45 : 1 }} className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-sm font-semibold text-white shadow-sm ${aprov ? "ring-2 ring-green-500 ring-offset-1" : ""}`}>
-                  {aprov && <Check size={13} />}{sv}
+                  {aprov && <Check size={13} />}{sv}{qtdTxt(l.quantidades?.[sv]) && <b className="ml-1 rounded-full bg-white/25 px-2 text-xs font-bold">{qtdTxt(l.quantidades?.[sv])}</b>}
                 </span>
               );
             })}
@@ -439,12 +529,52 @@ function ModalVisualizar({ l, onClose }) {
   );
 }
 
+/* ───────────── Quantitativos (resumo) ───────────── */
+function ModalQuantitativos({ l, onClose }) {
+  const lista = l.servicos.filter((sv) => normQ(l.quantidades?.[sv]));
+  return (
+    <Modal title={`Quantitativos - Levantamento #${l.numero}`} onClose={onClose} wide logo>
+      <div className="space-y-4">
+        <div><p className="text-xl font-extrabold text-[#111111]">{l.cliente}</p><p className="text-sm text-gray-600">{l.endereco}</p></div>
+        {!lista.length && <p className="text-sm text-gray-500">Nenhum quantitativo informado.</p>}
+        <div className="grid gap-3 md:grid-cols-2">
+          {lista.map((sv) => {
+            const q = l.quantidades[sv]; const tipo = SERVICO_TIPO[sv];
+            return (
+              <div key={sv} className="overflow-hidden rounded-xl border border-gray-200 shadow-sm">
+                <div className="flex items-center justify-between px-3 py-2 text-white" style={{ backgroundColor: corServico(sv) }}>
+                  <b>{sv}</b><span className="rounded-full bg-white/25 px-2 py-0.5 text-xs font-bold">Total {qtdTxt(q)}</span>
+                </div>
+                {q.itens ? (
+                  <table className="w-full text-sm">
+                    <thead className="bg-[#f8f9fa] text-xs text-gray-500"><tr><th className="px-3 py-1.5 text-left">{tipo === "tala" ? "Tala / perfil" : "Diâmetro"}</th><th className="px-3 py-1.5 text-right">Metragem</th></tr></thead>
+                    <tbody>
+                      {q.itens.map((it, i) => (
+                        <tr key={i} className="border-t border-gray-100">
+                          <td className="px-3 py-1.5">{tipo === "tala" ? it.d || `Tala ${i + 1}` : it.d ? `Ø ${fmtN(it.d)} cm` : "—"}</td>
+                          <td className="px-3 py-1.5 text-right font-semibold">{fmtN(it.m)} m</td>
+                        </tr>
+                      ))}
+                      <tr className="border-t-2 border-gray-200 bg-[#f8f9fa] font-bold"><td className="px-3 py-1.5">Total</td><td className="px-3 py-1.5 text-right">{qtdTxt(q)}</td></tr>
+                    </tbody>
+                  </table>
+                ) : <p className="px-3 py-3 text-sm font-semibold">{qtdTxt(q)}</p>}
+              </div>
+            );
+          })}
+        </div>
+        <div className="flex justify-end"><button className={btnGhost} onClick={onClose}>Fechar</button></div>
+      </div>
+    </Modal>
+  );
+}
+
 /* ───────────── Card 3D ───────────── */
-function Card({ l, onView, onEdit, onDelete }) {
+function Card({ l, onView, onQuant, onEdit, onDelete }) {
   const [t, setT] = useState({ x: 0, y: 0, on: false });
   const parcial = l.status === "Aprovado" && l.tipoAprovacao === "parcial";
   const [badgeCls, Icon] = {
-    "Em Análise": ["bg-amber-400 text-[#111111]", Clock, "from-amber-300 to-amber-500"],
+    Cotada: ["bg-amber-400 text-[#111111]", Clock, "from-amber-300 to-amber-500"],
     Aprovado: ["bg-green-600 text-white", CheckCircle2, "from-green-500 to-green-700"],
     Reprovado: ["bg-[#af1e24] text-white", XCircle, "from-[#d62d34] to-[#af1e24]"],
   }[l.status];
@@ -481,9 +611,14 @@ function Card({ l, onView, onEdit, onDelete }) {
           <h3 className="break-words text-base font-extrabold leading-tight text-[#111111]">{l.cliente}</h3>
           </div>
         </div>
-        <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold shadow-md ${badgeCls}`}>
+        <div className="flex max-w-[62%] shrink-0 flex-wrap items-center justify-end gap-1.5">
+          <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold shadow-md ${badgeCls}`}>
           <Icon size={12} />{l.status}{l.status === "Aprovado" && (parcial ? " parcial" : " total")}
         </span>
+          {temQuant(l) && (
+            <button onClick={() => onQuant(l)} title="Ver quantitativos" className="inline-flex items-center gap-1 rounded-full bg-gradient-to-b from-[#2a2a2a] to-[#111111] px-2.5 py-0.5 text-[11px] font-bold text-white shadow-[0_6px_14px_-4px_rgba(175,30,36,.8)] ring-2 ring-[#af1e24] transition hover:-translate-y-0.5 hover:from-[#af1e24] hover:to-[#8f181d]"><Ruler size={12} className="text-[#ff6b72]" />Quantitativos</button>
+          )}
+        </div>
       </div>
 
       <div style={{ transform: "translateZ(14px)" }} className="mt-2 space-y-1 text-xs text-gray-700">
@@ -520,7 +655,7 @@ function Card({ l, onView, onEdit, onDelete }) {
           const aprov = parcial && l.aprovados?.includes(s);
           return (
             <span key={s} style={{ backgroundColor: corServico(s), opacity: parcial && !aprov ? 0.45 : 1 }} className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold text-white shadow-sm ${aprov ? "ring-2 ring-green-500 ring-offset-1" : ""}`}>
-              {aprov && <Check size={12} />}{s}
+              {aprov && <Check size={12} />}{s}{qtdTxt(l.quantidades?.[s]) && <b className="ml-0.5 rounded-full bg-white/25 px-1.5 text-[10px] font-bold">{qtdTxt(l.quantidades?.[s])}</b>}
             </span>
           );
         })}
@@ -567,7 +702,7 @@ function gerarRelatorio({ mes, itens, usuario }) {
   const rank = Object.entries(stats).sort((a, b) => b[1].cot - a[1].cot || a[0].localeCompare(b[0]));
   const max = rank[0]?.[1].cot || 1;
 
-  const cor = { "Em Análise": "background:#facc15;color:#111", Aprovado: "background:#15803d;color:#fff", Reprovado: "background:#af1e24;color:#fff" };
+  const cor = { Cotada: "background:#facc15;color:#111", Aprovado: "background:#15803d;color:#fff", Reprovado: "background:#af1e24;color:#fff" };
   const ordenados = [...itens].sort((a, b) => String(a.numero).localeCompare(String(b.numero), "pt-BR", { numeric: true }));
 
   const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Relatorio-Perfurac-${ano}-${m}</title>
@@ -606,21 +741,21 @@ tbody tr:nth-child(even){background:#f8f9fa}
  <div class="k dk"><b>${total}</b><span>Levantamentos no mês</span></div>
  <div class="k"><b style="color:#15803d">${aprov}</b><span>Aprovados</span></div>
  <div class="k"><b style="color:#af1e24">${reprov}</b><span>Reprovados</span></div>
- <div class="k"><b style="color:#a16207">${analise}</b><span>Em análise</span></div>
+ <div class="k"><b style="color:#a16207">${analise}</b><span>Cotadas</span></div>
  <div class="k"><b>${precif}</b><span>Enviados p/ precificação</span></div>
 </div>
 <p style="margin:8px 0 0;color:#4b5563">Taxa de aprovação (aprovados entre os já decididos): <b>${taxa}%</b></p>
 
 <h2>Ranking de serviços cotados</h2>
-${rank.length ? `<table><thead><tr><th class="c">#</th><th>Serviço</th><th class="c">Cotações</th><th class="c">Aprovados</th><th class="c">% dos levantamentos</th><th>Volume</th></tr></thead><tbody>
-${rank.map(([sv, st], i) => `<tr><td class="pos">${i + 1}º</td><td><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${corServico(sv)};margin-right:6px"></span><b>${esc(sv)}</b></td><td class="c">${st.cot}</td><td class="c">${st.apr}</td><td class="c">${Math.round((st.cot / total) * 100)}%</td><td><div class="bar"><i style="width:${(st.cot / max) * 100}%;background:${corServico(sv)}"></i></div></td></tr>`).join("")}
+${rank.length ? `<table><thead><tr><th class="c">#</th><th>Serviço</th><th class="c">Cotações</th><th class="c">Aprovados</th><th class="c">Quantitativo</th><th class="c">% dos levantamentos</th><th>Volume</th></tr></thead><tbody>
+${rank.map(([sv, st], i) => `<tr><td class="pos">${i + 1}º</td><td><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${corServico(sv)};margin-right:6px"></span><b>${esc(sv)}</b></td><td class="c">${st.cot}</td><td class="c">${st.apr}</td><td class="c">${esc(somaQtd(itens, sv)) || "—"}</td><td class="c">${Math.round((st.cot / total) * 100)}%</td><td><div class="bar"><i style="width:${(st.cot / max) * 100}%;background:${corServico(sv)}"></i></div></td></tr>`).join("")}
 </tbody></table>` : `<p class="vazio">Sem serviços cotados no período.</p>`}
 
 <h2>Levantamentos do mês</h2>
 <table><thead><tr><th>Nº</th><th>Cliente</th><th>Obra</th><th>Levant.</th><th>Serviços</th><th>Status</th></tr></thead><tbody>
 ${ordenados.map((l) => {
   const parcial = l.status === "Aprovado" && l.tipoAprovacao === "parcial";
-  const svs = l.servicos.map((sv) => esc(sv) + (parcial && l.aprovados?.includes(sv) ? " ✓" : "")).join(", ");
+  const svs = l.servicos.map((sv) => esc(sv) + (qtdTxt(l.quantidades?.[sv]) ? " (" + esc(qtdTxt(l.quantidades?.[sv])) + ")" : "") + (parcial && l.aprovados?.includes(sv) ? " ✓" : "")).join(", ");
   return `<tr><td><b>#${esc(l.numero)}</b>${l.revisao ? "<br><small>(Revisão)</small>" : ""}</td><td>${esc(l.cliente)}</td><td>${esc(l.endereco)}</td><td>${fmtData(l.dataLevantamento)}</td><td>${svs}</td><td><span class="tag" style="${cor[l.status]}">${esc(l.status)}${l.status === "Aprovado" ? (parcial ? " parcial" : " total") : ""}</span>${l.status === "Aprovado" && l.dataAprovacao ? `<br><small>${fmtData(l.dataAprovacao)}</small>` : ""}</td></tr>`;
 }).join("")}
 </tbody></table>
@@ -662,6 +797,7 @@ export default function App() {
   const [form, setForm] = useState(null); // null | "novo" | objeto
   const [excluir, setExcluir] = useState(null);
   const [ver, setVer] = useState(null);
+  const [qt, setQt] = useState(null);
   const [painel, setPainel] = useState(null); // "usuarios" | "auditoria"
   const [erroGlobal, setErroGlobal] = useState("");
 
@@ -680,7 +816,7 @@ export default function App() {
   useEffect(() => {
     if (!user) return;
     return onSnapshot(query(collection(db, "levantamentos"), orderBy("criadoEm", "desc")),
-      (s) => setLevs(s.docs.map((d) => ({ id: d.id, ...d.data() }))),
+      (s) => setLevs(s.docs.map((d) => { const x = d.data(); return { id: d.id, ...x, status: x.status === "Em Análise" ? "Cotada" : x.status }; })),
       () => setErroGlobal("Sem permissão para ler os levantamentos."));
   }, [user]);
 
@@ -698,6 +834,11 @@ export default function App() {
     const min = Math.min(2024, cur, ...ys), max = Math.max(cur + 5, ...ys);
     return Array.from({ length: max - min + 1 }, (_, i) => min + i);
   }, [levs, mes]);
+  const perfisUsados = useMemo(() => [...new Set(levs.flatMap((l) => (l.quantidades?.["Perfil Metálico"]?.itens || []).map((i) => String(i.d || "").trim()).filter(Boolean)))].sort(), [levs]);
+  const proximoNumero = useMemo(() => {
+    const nums = levs.map((l) => parseInt((String(l.numero).match(/^\s*#?(\d+)/) || [])[1], 10)).filter((n) => !isNaN(n));
+    return String((nums.length ? Math.max(...nums) : 0) + 1);
+  }, [levs]);
   const doMes = useMemo(() => levs.filter((l) => mesDe(l) === mes), [levs, mes]);
   const lista = useMemo(() => {
     const q = busca.trim().toLowerCase();
@@ -722,6 +863,12 @@ export default function App() {
       solicitante: f.solicitante.trim(), email: f.email.trim(), telefone: f.telefone.trim(),
       temProjeto: !!f.temProjeto, temSondagem: !!f.temSondagem, revisao: !!f.revisao,
       dataAprovacao: f.status === "Aprovado" ? f.dataAprovacao : "",
+      quantidades: Object.fromEntries(f.servicos.map((sv) => {
+        const q = f.quantidades?.[sv];
+        if (!q) return null;
+        if (q.itens) { const it = q.itens.filter((i) => Number(i.m) > 0).map((i) => ({ d: String(i.d ?? "").trim(), m: Number(i.m) })); return it.length ? [sv, { itens: it }] : null; }
+        return qtdValida(q) ? [sv, { qtd: Number(q.qtd), un: q.un }] : null;
+      }).filter(Boolean)),
       tipoAprovacao: f.status === "Aprovado" ? f.tipoAprovacao : "",
       aprovados: f.status === "Aprovado" ? (f.tipoAprovacao === "total" ? f.servicos : f.aprovados) : [],
       motivoReprovacao: f.status === "Reprovado" ? f.motivoReprovacao.trim() : "",
@@ -802,7 +949,7 @@ export default function App() {
             <div className="relative mt-2 flex flex-wrap gap-2 text-xs font-semibold">
               <span className="rounded-full bg-green-600 px-3 py-1 text-white shadow-lg shadow-green-600/30">{aprov} aprovados</span>
               <span className="rounded-full bg-[#af1e24] px-3 py-1 text-white shadow-lg shadow-[#af1e24]/30">{reprov} reprovados</span>
-              <span className="rounded-full bg-amber-400 px-3 py-1 text-[#111111]">{analise} em análise</span>
+              <span className="rounded-full bg-amber-400 px-3 py-1 text-[#111111]">{analise} cotadas</span>
             </div>
           </div>
           <div className="rounded-3xl border border-white bg-gradient-to-b from-white to-[#f4f5f7] p-4 shadow-[0_20px_40px_-20px_rgba(17,17,17,.35)] ring-1 ring-black/5">
@@ -823,6 +970,7 @@ export default function App() {
                   <span className="w-32 shrink-0 truncate font-semibold">{sv}</span>
                   <div className="h-2 flex-1 rounded-full bg-gray-200 shadow-inner"><div className="h-2 rounded-full bg-gradient-to-r from-[#d62d34] to-[#af1e24] shadow" style={{ width: `${(n / maxRank) * 100}%`, background: corServico(sv) }} /></div>
                   <span className="w-5 text-right font-bold text-[#af1e24]">{n}</span>
+                  <span className="w-28 shrink-0 truncate text-right text-[11px] text-gray-500" title={somaQtd(doMes, sv)}>{somaQtd(doMes, sv)}</span>
                 </div>
               ))}
               {!ranking.length && <p className="text-sm text-gray-500">Sem dados neste mês.</p>}
@@ -833,7 +981,7 @@ export default function App() {
         <div className="cards-scroll -mx-2 px-2 pb-6 pt-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
         {lista.length ? (
           <section className="grid gap-4 [perspective:1400px] md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 min-[2000px]:grid-cols-5">
-            {lista.map((l) => <Card key={l.id} l={l} onView={setVer} onEdit={setForm} onDelete={setExcluir} />)}
+            {lista.map((l) => <Card key={l.id} l={l} onView={setVer} onQuant={setQt} onEdit={setForm} onDelete={setExcluir} />)}
           </section>
         ) : (
           <div className="rounded-xl border border-dashed border-gray-300 bg-white p-10 text-center text-gray-500">
@@ -843,7 +991,8 @@ export default function App() {
         </div>
       </main>
 
-      {form && <FormLevantamento inicial={form === "novo" ? null : form} clientes={clientes} onClose={() => setForm(null)} onSave={salvar} />}
+      {form && <FormLevantamento inicial={form === "novo" ? null : form} clientes={clientes} perfis={perfisUsados} proximo={proximoNumero} onClose={() => setForm(null)} onSave={salvar} />}
+      {qt && <ModalQuantitativos l={qt} onClose={() => setQt(null)} />}
       {ver && <ModalVisualizar l={ver} onClose={() => setVer(null)} />}
       {painel === "usuarios" && master && <ModalUsuarios usuarioAtual={user} onClose={() => setPainel(null)} />}
       {painel === "auditoria" && master && <ModalAuditoria onClose={() => setPainel(null)} />}
