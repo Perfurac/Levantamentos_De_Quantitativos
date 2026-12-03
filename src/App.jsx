@@ -9,7 +9,6 @@ import {
   Plus, Search, Pencil, Trash2, LogOut, Users, History, X, Check, CheckCircle2,
   XCircle, Clock, FileText, BarChart3, Eye, EyeOff, FileDown, Mail, Phone, RefreshCw, Ruler, MapPin, Calendar, User, Lock, HardHat, AlertTriangle, Send, Trophy,
 } from "lucide-react";
-//import Modal from "./Components/Modal/Modal";
 
 /* ───────────── Firebase ───────────── */
 const firebaseConfig = {
@@ -124,23 +123,30 @@ function Login({ onLogin }) {
   const [login, setLogin] = useState("");
   const [senha, setSenha] = useState("");
   const [erro, setErro] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [estado, setEstado] = useState(null);
   const [mostrar, setMostrar] = useState(false);
 
   const entrar = async (e) => {
     e.preventDefault();
-    setErro(""); setLoading(true);
+    if (estado) return;
+    setErro("");
+    const inicio = Date.now();
+    const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+    setEstado({ fase: "loading", textos: { loading: "Entrando no sistema...", sub: "Verificando suas credenciais. Aguarde.", ok: "Bem-vindo!", okSub: "Acesso liberado." } });
     try {
-      const snap = await getDoc(doc(db, "usuarios", login.trim().toLowerCase()));
-      if (!snap.exists() || snap.data().senha !== senha) setErro("Login ou senha incorretos.");
-      else {
-        updateDoc(doc(db, "usuarios", snap.id), { ultimoAcesso: serverTimestamp(), totalAcessos: increment(1) }).catch(() => {});
-        onLogin({ id: snap.id, ...snap.data() });
-      }
+      const limite = new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 20000));
+      const snap = await Promise.race([getDoc(doc(db, "usuarios", login.trim().toLowerCase())), limite]);
+      if (!snap.exists() || snap.data().senha !== senha) { setEstado(null); setErro("Login ou senha incorretos."); return; }
+      const falta = 2000 - (Date.now() - inicio);
+      if (falta > 0) await espera(falta);
+      setEstado({ fase: "ok", textos: { ok: "Bem-vindo!", okSub: "Acesso liberado." } });
+      updateDoc(doc(db, "usuarios", snap.id), { ultimoAcesso: serverTimestamp(), totalAcessos: increment(1) }).catch(() => {});
+      await espera(700);
+      onLogin({ id: snap.id, ...snap.data() });
     } catch (err) {
-      setErro("Não foi possível conectar ao banco. Verifique as regras do Firestore.");
+      setEstado(null);
+      setErro(err.message === "timeout" ? "O banco de dados não respondeu a tempo. Verifique a internet e tente novamente." : "Não foi possível conectar ao banco. Verifique as regras do Firestore.");
     }
-    setLoading(false);
   };
 
   return (
@@ -167,10 +173,11 @@ function Login({ onLogin }) {
               </button></div>
           </Campo>
           {erro && <p className="flex items-center gap-2 text-sm text-[#af1e24]"><AlertTriangle size={16} />{erro}</p>}
-          <button className={btnPrimary + " w-full text-base"} disabled={loading}>{loading ? "Entrando..." : "Entrar"}</button>
+          <button className={btnPrimary + " w-full text-base"} disabled={!!estado}>Entrar</button>
         </div>
         <p className="mt-6 text-center text-xs text-gray-400">Fides - Honor - Labor</p>
       </form>
+      {estado && <SalvandoOverlay estado={estado} />}
     </div>
   );
 }
@@ -622,7 +629,7 @@ function Card({ l, onView, onQuant, onEdit, onDelete }) {
       </div>
 
       <div style={{ transform: "translateZ(14px)" }} className="mt-2 space-y-1 text-xs text-gray-700">
-        <p title={l.endereco} className="flex items-start gap-2 rounded-lg border-l-4 border-[#af1e24]/70 bg-[#af1e24]/[0.07] px-2 py-0.5 text-xs font-semibold leading-snug text-[#1f1f1f]"><MapPin size={13} className="mt-0.5 shrink-0 text-[#af1e24]" /><span className="line-clamp-2">{l.endereco}</span></p>
+        <p title={l.endereco} className="flex items-start gap-2 rounded-lg bg-[#af1e24] px-2.5 py-1 text-xs font-semibold leading-snug text-[#ffffff] shadow-sm"><MapPin size={13} className="mt-0.5 shrink-0 text-[#ffffff]" /><span className="line-clamp-2">{l.endereco}</span></p>
         <p className="flex gap-2"><Calendar size={13} className="mt-0.5 shrink-0 text-[#af1e24]" />
           Pedido {fmtData(l.dataPedido)} · Levantamento {fmtData(l.dataLevantamento)}</p>
         {l.status === "Aprovado" && l.dataAprovacao && (
@@ -777,12 +784,43 @@ ${ordenados.map((l) => {
   if (img && !img.complete) { img.onload = go; img.onerror = go; } else setTimeout(go, 250);
 }
 
+/* ───────────── Loading de gravação ───────────── */
+function SalvandoOverlay({ estado }) {
+  const ok = estado.fase === "ok";
+  const mask = "radial-gradient(farthest-side, transparent calc(100% - 7px), #000 calc(100% - 6px))";
+  return (
+    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-4 backdrop-blur-md" role="status" aria-live="polite">
+      <div className="pop relative w-full max-w-xs overflow-hidden rounded-3xl bg-white p-8 text-center shadow-[0_40px_90px_-20px_rgba(0,0,0,.85)]">
+        <div className="absolute inset-x-0 top-0 h-1.5 bg-[#af1e24]" />
+        {ok ? (
+          <div className="pop mx-auto flex h-24 w-24 items-center justify-center rounded-full bg-green-100 text-green-600"><CheckCircle2 size={56} /></div>
+        ) : (
+          <div className="relative mx-auto h-24 w-24">
+            <div className="absolute inset-0 rounded-full" style={{ background: "conic-gradient(from 0deg, rgba(175,30,36,0), #af1e24)", WebkitMask: mask, mask, animation: "girar .9s linear infinite" }} />
+            <div className="absolute inset-0 rounded-full bg-[#af1e24]/10" style={{ WebkitMask: "radial-gradient(farthest-side, transparent calc(100% - 7px), #000 calc(100% - 6px))", mask }} />
+            <div className="absolute inset-3 flex items-center justify-center rounded-full bg-white p-2 shadow-inner"><img src={LOGO} alt="" className="h-full w-full object-contain" /></div>
+          </div>
+        )}
+        <p className="mt-5 text-lg font-extrabold text-[#111111]">
+          {ok ? estado.textos?.ok || (estado.edicao ? "Alterações salvas!" : "Levantamento salvo!") : estado.textos?.loading || (estado.edicao ? "Atualizando levantamento..." : "Salvando levantamento...")}
+        </p>
+        <p className="mt-1 text-sm text-gray-500">{ok ? estado.textos?.okSub || "Tudo certo." : estado.textos?.sub || "Gravando no banco de dados. Aguarde."}</p>
+        {!ok && (
+          <div className="mt-5 h-1.5 overflow-hidden rounded-full bg-gray-200">
+            <div className="h-full rounded-full bg-gradient-to-r from-[#d62d34] to-[#af1e24]" style={{ animation: "barra 2s ease-out forwards" }} />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /* ───────────── App principal ───────────── */
 export default function App() {
   // Neutraliza o CSS padrão do template Vite (#root com largura fixa, texto centralizado)
   useEffect(() => {
     const el = document.createElement("style");
-    el.textContent = `html,body,#root{width:100%!important;max-width:none!important;min-height:100vh;margin:0!important;padding:0!important;display:block!important;text-align:left!important;place-items:initial!important}@keyframes pop{from{opacity:0;transform:translateY(14px) scale(.97)}to{opacity:1;transform:none}}.pop{animation:pop .25s ease-out}.cards-scroll{scroll-behavior:smooth}.cards-scroll::-webkit-scrollbar{width:12px}.cards-scroll::-webkit-scrollbar-track{background:rgba(17,17,17,.06);border-radius:999px;margin:6px 0}.cards-scroll::-webkit-scrollbar-thumb{background:linear-gradient(#d62d34,#af1e24);border-radius:999px;border:3px solid transparent;background-clip:padding-box}.cards-scroll::-webkit-scrollbar-thumb:hover{background:#8f181d;background-clip:padding-box;border:3px solid transparent}@supports not selector(::-webkit-scrollbar){.cards-scroll{scrollbar-width:thin;scrollbar-color:#af1e24 transparent}}@media (prefers-reduced-motion:reduce){.pop{animation:none}}`;
+    el.textContent = `html,body,#root{width:100%!important;max-width:none!important;min-height:100vh;margin:0!important;padding:0!important;display:block!important;text-align:left!important;place-items:initial!important}@keyframes pop{from{opacity:0;transform:translateY(14px) scale(.97)}to{opacity:1;transform:none}}.pop{animation:pop .25s ease-out}@keyframes girar{to{transform:rotate(360deg)}}@keyframes barra{from{width:4%}to{width:96%}}.cards-scroll{scroll-behavior:smooth}.cards-scroll::-webkit-scrollbar{width:12px}.cards-scroll::-webkit-scrollbar-track{background:rgba(17,17,17,.06);border-radius:999px;margin:6px 0}.cards-scroll::-webkit-scrollbar-thumb{background:linear-gradient(#d62d34,#af1e24);border-radius:999px;border:3px solid transparent;background-clip:padding-box}.cards-scroll::-webkit-scrollbar-thumb:hover{background:#8f181d;background-clip:padding-box;border:3px solid transparent}@supports not selector(::-webkit-scrollbar){.cards-scroll{scrollbar-width:thin;scrollbar-color:#af1e24 transparent}}@media (prefers-reduced-motion:reduce){.pop{animation:none}}`;
     document.head.appendChild(el);
     return () => el.remove();
   }, []);
@@ -798,6 +836,7 @@ export default function App() {
   const [excluir, setExcluir] = useState(null);
   const [ver, setVer] = useState(null);
   const [qt, setQt] = useState(null);
+  const [salvando, setSalvando] = useState(null);
   const [painel, setPainel] = useState(null); // "usuarios" | "auditoria"
   const [erroGlobal, setErroGlobal] = useState("");
 
@@ -805,10 +844,15 @@ export default function App() {
   useEffect(() => {
     (async () => {
       try {
-        const ref = doc(db, "usuarios", "perfurac");
-        if (!(await getDoc(ref)).exists())
-          await setDoc(ref, { login: "perfurac", senha: "perfurac2027", perfil: "master", nome: "Administrador Perfurac", criadoEm: serverTimestamp() });
-      } catch (e) { setErroGlobal("Falha ao acessar o Firestore. Confira as regras de segurança do projeto."); }
+        const limite = new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 15000));
+        await Promise.race([(async () => {
+          const ref = doc(db, "usuarios", "perfurac");
+          if (!(await getDoc(ref)).exists())
+            await setDoc(ref, { login: "perfurac", senha: "perfurac2027", perfil: "master", nome: "Administrador Perfurac", criadoEm: serverTimestamp() });
+        })(), limite]);
+      } catch (e) {
+        setErroGlobal(e.message === "timeout" ? "O banco de dados não respondeu. Verifique a internet e recarregue a página." : "Falha ao acessar o Firestore. Confira as regras de segurança do projeto.");
+      }
       setPronto(true);
     })();
   }, []);
@@ -855,6 +899,7 @@ export default function App() {
   const analise = doMes.length - aprov - reprov;
 
   const salvar = async (f) => {
+    if (salvando) return;
     const dados = {
       numero: f.numero.trim(), cliente: f.cliente.trim(), endereco: f.endereco.trim(),
       dataPedido: f.dataPedido, dataLevantamento: f.dataLevantamento,
@@ -874,18 +919,29 @@ export default function App() {
       motivoReprovacao: f.status === "Reprovado" ? f.motivoReprovacao.trim() : "",
     };
     const nome = `${user.nome} (${user.login})`;
+    const inicio = Date.now();
+    setSalvando({ fase: "loading", edicao: !!f.id });
     try {
-      if (f.id) {
-        await updateDoc(doc(db, "levantamentos", f.id), { ...dados, editadoPor: nome, editadoEm: serverTimestamp() });
-        await registrarLog(user, "Editou", `Editou o levantamento #${dados.numero} - ${dados.cliente}`);
-      } else {
-        await addDoc(collection(db, "levantamentos"), { ...dados, criadoPor: nome, criadoEm: serverTimestamp(), editadoPor: "", editadoEm: null });
-        await registrarLog(user, "Criou", `Criou o levantamento #${dados.numero} - ${dados.cliente}`);
-      }
+      const gravar = async () => {
+        if (f.id) {
+          await updateDoc(doc(db, "levantamentos", f.id), { ...dados, editadoPor: nome, editadoEm: serverTimestamp() });
+          await registrarLog(user, "Editou", `Editou o levantamento #${dados.numero} - ${dados.cliente}`);
+        } else {
+          await addDoc(collection(db, "levantamentos"), { ...dados, criadoPor: nome, criadoEm: serverTimestamp(), editadoPor: "", editadoEm: null });
+          await registrarLog(user, "Criou", `Criou o levantamento #${dados.numero} - ${dados.cliente}`);
+        }
+      };
+      const limite = new Promise((_, rej) => setTimeout(() => rej(new Error("Tempo esgotado. Verifique a conexão com a internet e tente novamente.")), 20000));
+      await Promise.race([gravar(), limite]);
+      const falta = 2000 - (Date.now() - inicio);
+      if (falta > 0) await new Promise((r) => setTimeout(r, falta));
+      setSalvando({ fase: "ok", edicao: !!f.id });
+      await new Promise((r) => setTimeout(r, 700));
       const m = (dados.dataLevantamento || dados.dataPedido).slice(0, 7);
       if (m) setMes(m);
       setForm(null);
-    } catch (e) { alert("Erro ao salvar: " + e.message); }
+      setSalvando(null);
+    } catch (e) { setSalvando(null); alert("Erro ao salvar: " + e.message); }
   };
 
   const confirmarExclusao = async () => {
@@ -896,7 +952,7 @@ export default function App() {
     setExcluir(null);
   };
 
-  if (!pronto) return <div className="flex min-h-screen items-center justify-center bg-[#111111] text-white">Carregando...</div>;
+  if (!pronto) return <div className="min-h-screen bg-[#0d0d0d]"><SalvandoOverlay estado={{ fase: "loading", textos: { loading: "Conectando ao sistema...", sub: "Verificando o banco de dados. Aguarde." } }} /></div>;
   if (!user) return <><Login onLogin={entrar} />{erroGlobal && <p className="fixed bottom-4 left-1/2 -translate-x-1/2 rounded bg-white px-3 py-2 text-sm text-[#af1e24]">{erroGlobal}</p>}</>;
 
   const master = user.perfil === "master";
@@ -1005,6 +1061,7 @@ export default function App() {
           </div>
         </Modal>
       )}
+      {salvando && <SalvandoOverlay estado={salvando} />}
     </div>
   );
 }
