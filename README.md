@@ -1,16 +1,31 @@
-# React + Vite
+# Desenvolvido com React + Vite + Banco de Dados (FireBase)
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+## Monitor de Cotações Realizadas
 
-Currently, two official plugins are available:
+Sistema para registrar, acompanhar e consultar cotações já enviadas ou concluídas, centralizando o histórico e facilitando o acompanhamento de status.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Funcionalidades
 
-## React Compiler
+- **Registro de cotações:** Armazena informações principais de cada cotação realizada (cliente, responsável, data, escopo/serviço e status).
+- **Acompanhamento e filtros:** Permite localizar cotações por período, status ou cliente e consultar visões consolidadas (diária, mensal ou anual).
+- **Controle de status:** Diferencia cotações em andamento, enviadas, aprovadas ou encerradas para evitar retrabalho e perdas de acompanhamento.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Como funciona
 
-## Expanding the Oxlint configuration
+1. **Entrada de dados:** As cotações realizadas são lançadas no sistema com seus respectivos atributos e datas.
+2. **Organização e consulta:** Os registros ficam estruturados para consulta rápida e acompanhamento do fluxo comercial/técnico.
+3. **Atualização de status:** Conforme o retorno ou avanço da negociação, o status da cotação é atualizado no sistema.
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+## Estrutura do projeto
+
+- `src/` — Código-fonte da aplicação e componentes de interface.
+- `public/` — Arquivos estáticos e ícones.
+- `README.md` — Documentação geral do sistema.
+
+## Como executar localmente
+
+1. Instale as dependências:
+   ```bash
+   npm install
+
+
