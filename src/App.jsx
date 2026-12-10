@@ -66,6 +66,7 @@ const somaQtd = (itens, sv) => {
   itens.forEach((l) => { const n = normQ(l.quantidades?.[sv]); if (n) t[n.un] = (t[n.un] || 0) + Number(n.qtd); });
   return Object.entries(t).map(([u, v]) => `${fmtN(Math.round(v * 100) / 100)} ${u}`).join(" + ");
 };
+const estaAguardando = (l) => !!(l.aguardandoCliente && !(l.precificacao && l.precificadores?.length));
 const temQuant = (l) => Object.values(l.quantidades || {}).some((q) => normQ(q));
 const novoQ = (sv) => (SERVICO_TIPO[sv] ? { itens: [{ d: "", m: "" }] } : { qtd: "", un: SERVICO_UN[sv] || "un" });
 const qDe = (quant, sv) => {
@@ -73,7 +74,7 @@ const qDe = (quant, sv) => {
   if (SERVICO_TIPO[sv]) { if (q?.itens) return q; if (qtdValida(q)) return { itens: [{ d: "", m: String(q.qtd) }] }; return novoQ(sv); }
   return q || novoQ(sv);
 };
-const EXTRAS = { quantidades: {}, precificadores: [], solicitante: "", email: "", telefone: "", temProjeto: false, temSondagem: false, revisao: false, dataAprovacao: "" };
+const EXTRAS = { aguardandoCliente: false, quantidades: {}, precificadores: [], solicitante: "", email: "", telefone: "", temProjeto: false, temSondagem: false, revisao: false, dataAprovacao: "" };
 const STATUS = ["Cotada", "Aprovado", "Reprovado"];
 const STATUS_SEL = {
   Cotada: "border-amber-500 bg-amber-400 text-[#111111]",
@@ -542,7 +543,7 @@ function FormLevantamento({ inicial, clientes, perfis, proximo, onClose, onSave 
 
         <div className="rounded-xl border border-gray-200 bg-[#f8f9fa] p-3.5">
           <label className="flex cursor-pointer items-center gap-3 text-sm font-medium">
-            <input type="checkbox" className="h-4 w-4 accent-[#af1e24]" checked={f.precificacao} onChange={(e) => set("precificacao", e.target.checked)} />
+            <input type="checkbox" className="h-4 w-4 accent-[#af1e24]" checked={f.precificacao} onChange={(e) => { const v = e.target.checked; setF((p) => ({ ...p, precificacao: v, aguardandoCliente: v ? false : p.aguardandoCliente })); }} />
             Enviada para precificação
           </label>
           {f.precificacao && (
@@ -553,7 +554,7 @@ function FormLevantamento({ inicial, clientes, perfis, proximo, onClose, onSave 
                   {PRECIFICADORES.map((n) => {
                     const on = f.precificadores.includes(n);
                     return (
-                      <button type="button" key={n} onClick={() => toggle("precificadores", n)}
+                      <button type="button" key={n} onClick={() => setF((p) => ({ ...p, aguardandoCliente: false, precificadores: p.precificadores.includes(n) ? p.precificadores.filter((x) => x !== n) : [...p.precificadores, n] }))}
                         className={`inline-flex items-center gap-1.5 rounded-full border px-4 py-1.5 text-sm font-semibold shadow-sm transition hover:-translate-y-0.5 ${on ? "border-yellow-500 bg-yellow-300 text-[#111111] shadow-md" : "border-gray-300 bg-white text-[#1f1f1f]"}`}>
                         {on && <Check size={14} />}{n}
                       </button>
@@ -566,6 +567,10 @@ function FormLevantamento({ inicial, clientes, perfis, proximo, onClose, onSave 
             </div>
           )}
         </div>
+
+        <Toggle checked={!!f.aguardandoCliente} onChange={(v) => setF((p) => ({ ...p, aguardandoCliente: v, precificacao: v ? false : p.precificacao, precificadores: v ? [] : p.precificadores, dataPrecificacao: v ? "" : p.dataPrecificacao }))}>
+          <AlertTriangle size={14} />Aguardando informações do cliente (não enviada para precificação)
+        </Toggle>
 
         <div>
           <p className="mb-2 text-sm font-medium">Serviços</p>
@@ -775,16 +780,16 @@ function ModalAuditoria({ onClose }) {
   const [logs, setLogs] = useState([]);
   const [filtro, setFiltro] = useState("Todos");
   useEffect(() => onSnapshot(query(collection(db, "logs"), orderBy("data", "desc"), limit(500)), (s) => setLogs(s.docs.map((d) => ({ id: d.id, ...d.data() })))), []);
-  const cor = { Entrou: "bg-[#111111] text-white", Criou: "bg-green-100 text-green-800", Editou: "bg-amber-100 text-amber-800", Excluiu: "bg-[#af1e24] text-white" };
+  const cor = { Entrou: "bg-[#111111] text-white", Criou: "bg-green-100 text-green-800", Editou: "bg-amber-100 text-amber-800", Excluiu: "bg-[#af1e24] text-white", "Relatório": "bg-blue-100 text-blue-800" };
   const vis = filtro === "Todos" ? logs : logs.filter((l) => l.acao === filtro);
-  const filtros = ["Todos", "Entrou", "Criou", "Editou", "Excluiu"];
+  const filtros = ["Todos", "Entrou", "Criou", "Editou", "Excluiu", "Relatório"];
   return (
     <Modal title="Histórico de alterações (auditoria)" onClose={onClose} wide logo>
       <div className="mb-3 flex flex-wrap gap-2">
         {filtros.map((f) => (
           <button key={f} type="button" onClick={() => setFiltro(f)}
             className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${filtro === f ? "border-[#af1e24] bg-[#af1e24] text-white shadow" : "border-gray-300 bg-white text-[#1f1f1f] hover:border-[#af1e24]"}`}>
-            {f === "Entrou" ? "Entradas" : f === "Todos" ? "Todos" : f + (f === "Criou" ? "" : "")} ({f === "Todos" ? logs.length : logs.filter((l) => l.acao === f).length})
+            {f === "Entrou" ? "Entradas" : f === "Relatório" ? "Relatórios" : f} ({f === "Todos" ? logs.length : logs.filter((l) => l.acao === f).length})
           </button>
         ))}
       </div>
@@ -809,6 +814,7 @@ function ModalAuditoria({ onClose }) {
 /* ───────────── Visualizar (somente leitura) ───────────── */
 function ModalVisualizar({ l, onClose }) {
   const parcial = l.status === "Aprovado" && l.tipoAprovacao === "parcial";
+  const aguard = estaAguardando(l);
   const Linha = ({ icon: I, label, children }) => (
     <div className="rounded-xl border border-gray-200 bg-[#f8f9fa] p-3">
       <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-gray-500"><I size={13} className="text-[#af1e24]" />{label}</p>
@@ -842,12 +848,15 @@ function ModalVisualizar({ l, onClose }) {
           {l.revisao && <span className="inline-flex items-center gap-1 rounded-lg bg-[#111111] px-2 py-1 text-xs font-semibold text-white"><RefreshCw size={12} />Revisão</span>}
         </div>
         {l.status === "Aprovado" && l.dataAprovacao && <Linha icon={CheckCircle2} label="Data de aprovação da proposta">{fmtData(l.dataAprovacao)}</Linha>}
-        {l.precificacao ? (
-          <p className="flex items-center gap-2 rounded-xl bg-yellow-300 px-3 py-2 text-sm font-bold text-[#111111] ring-2 ring-yellow-400">
+        {aguard ? null : l.precificacao ? (
+          <p className="flex items-center gap-2 rounded-xl bg-yellow-300 px-3 py-2 text-sm font-bold text-[#af1e24] ring-2 ring-yellow-400">
             <Send size={15} />Enviada p/ precificação{l.precificadores?.length ? ": " + l.precificadores.join(" e ") : ""}{l.dataPrecificacao ? " em " + fmtData(l.dataPrecificacao) : ""}
           </p>
         ) : (
           <p className="flex items-center gap-2 text-sm text-gray-500"><Send size={15} />Não enviada p/ precificação</p>
+        )}
+        {aguard && (
+          <p className="flex items-center gap-2 rounded-lg bg-[#ffffff] px-3 py-2 text-sm font-bold text-[#af1e24] ring-2 ring-[#111111]"><AlertTriangle size={15} className="shrink-0" />Não finalizada, aguardando informações do cliente.</p>
         )}
         <div>
           <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">Serviços</p>
@@ -915,8 +924,25 @@ function ModalQuantitativos({ l, onClose }) {
   );
 }
 
+function CardSkeleton() {
+  return (
+    <div className="animate-pulse rounded-2xl border border-white bg-white p-3.5 pt-4 shadow-[0_12px_24px_-12px_rgba(17,17,17,.3)] ring-1 ring-black/5">
+      <div className="flex items-center gap-2.5">
+        <div className="h-9 w-9 rounded-xl bg-gray-200" />
+        <div className="flex-1 space-y-1.5"><div className="h-2.5 w-1/3 rounded bg-gray-200" /><div className="h-3.5 w-2/3 rounded bg-gray-300" /></div>
+        <div className="h-5 w-16 rounded-full bg-gray-200" />
+      </div>
+      <div className="mt-3 h-6 rounded-lg bg-[#af1e24]/15" />
+      <div className="mt-2 space-y-1.5"><div className="h-3 w-4/5 rounded bg-gray-200" /><div className="h-3 w-3/5 rounded bg-gray-200" /></div>
+      <div className="mt-3 flex gap-1.5"><div className="h-5 w-20 rounded-full bg-gray-200" /><div className="h-5 w-24 rounded-full bg-gray-200" /><div className="h-5 w-16 rounded-full bg-gray-200" /></div>
+      <div className="mt-4 flex justify-between"><div className="h-6 w-28 rounded bg-gray-200" /><div className="h-6 w-20 rounded bg-gray-200" /></div>
+    </div>
+  );
+}
+
 /* ───────────── Card 3D ───────────── */
 function Card({ l, onView, onQuant, onEdit, onDelete }) {
+  const aguard = estaAguardando(l);
   const [t, setT] = useState({ x: 0, y: 0, on: false });
   const parcial = l.status === "Aprovado" && l.tipoAprovacao === "parcial";
   const [badgeCls, Icon] = {
@@ -985,14 +1011,17 @@ function Card({ l, onView, onQuant, onEdit, onDelete }) {
           <Pill ok={l.temProjeto} sim="Projeto recebido" nao="Aguardando projeto" />
           <Pill ok={l.temSondagem} sim="Sondagem recebida" nao="Aguardando sondagem" />
         </div>
-        {l.precificacao ? (
-          <p className="flex items-center gap-2 rounded-lg bg-yellow-300 px-2.5 py-1 font-bold text-[#111111] shadow-[0_6px_16px_-6px_rgba(175,30,36,.55)] ring-2 ring-yellow-400">
+        {aguard ? null : l.precificacao ? (
+          <p className="flex items-center gap-2 rounded-lg bg-yellow-300 px-2.5 py-1 font-bold text-[#af1e24] shadow-[0_6px_16px_-6px_rgba(175,30,36,.55)] ring-2 ring-yellow-400">
             <span className="relative flex h-2.5 w-2.5 shrink-0"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#af1e24] opacity-75" /><span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-[#af1e24]" /></span>
             <Send size={13} className="shrink-0" />
             Enviada p/ precificação{l.precificadores?.length ? ": " + l.precificadores.join(" e ") : ""}{l.dataPrecificacao ? " em " + fmtData(l.dataPrecificacao) : ""}
           </p>
         ) : (
           <p className="flex gap-2"><Send size={13} className="mt-0.5 shrink-0 text-gray-400" />Não enviada p/ precificação</p>
+        )}
+        {aguard && (
+          <p className="flex items-center gap-2 rounded-lg bg-[#ffffff] px-2.5 py-1 font-bold text-[#af1e24] shadow-sm ring-2 ring-[#111111]"><AlertTriangle size={13} className="shrink-0" />Não finalizada, aguardando informações do cliente.</p>
         )}
       </div>
 
@@ -1036,7 +1065,7 @@ function gerarRelatorio({ mes, itens, usuario }) {
   const aprov = itens.filter((l) => l.status === "Aprovado").length;
   const reprov = itens.filter((l) => l.status === "Reprovado").length;
   const analise = total - aprov - reprov;
-  const precif = itens.filter((l) => l.precificacao).length;
+  const precif = itens.filter((l) => l.precificacao && !estaAguardando(l)).length;
   const taxa = aprov + reprov ? Math.round((aprov / (aprov + reprov)) * 100) : 0;
 
   const stats = {};
@@ -1102,7 +1131,7 @@ ${rank.map(([sv, st], i) => `<tr><td class="pos">${i + 1}º</td><td><span style=
 ${ordenados.map((l) => {
   const parcial = l.status === "Aprovado" && l.tipoAprovacao === "parcial";
   const svs = l.servicos.map((sv) => esc(sv) + (qtdTxt(l.quantidades?.[sv]) ? " (" + esc(qtdTxt(l.quantidades?.[sv])) + ")" : "") + (parcial && l.aprovados?.includes(sv) ? " ✓" : "")).join(", ");
-  return `<tr><td><b>#${esc(l.numero)}</b>${l.revisao ? "<br><small>(Revisão)</small>" : ""}</td><td>${esc(l.cliente)}</td><td>${esc(l.endereco)}</td><td>${fmtData(l.dataLevantamento)}</td><td>${svs}</td><td><span class="tag" style="${cor[l.status]}">${esc(l.status)}${l.status === "Aprovado" ? (parcial ? " parcial" : " total") : ""}</span>${l.status === "Aprovado" && l.dataAprovacao ? `<br><small>${fmtData(l.dataAprovacao)}</small>` : ""}</td></tr>`;
+  return `<tr><td><b>#${esc(l.numero)}</b>${l.revisao ? "<br><small>(Revisão)</small>" : ""}</td><td>${esc(l.cliente)}</td><td>${esc(l.endereco)}</td><td>${fmtData(l.dataLevantamento)}</td><td>${svs}</td><td><span class="tag" style="${cor[l.status]}">${esc(l.status)}${l.status === "Aprovado" ? (parcial ? " parcial" : " total") : ""}</span>${l.status === "Aprovado" && l.dataAprovacao ? `<br><small>${fmtData(l.dataAprovacao)}</small>` : ""}${estaAguardando(l) ? `<br><small style="color:#af1e24"><b>Aguardando cliente</b></small>` : ""}</td></tr>`;
 }).join("")}
 </tbody></table>
 <div class="ft"><span>Perfurac Engenharia de Fundações - Fides, Honor, Labor</span><span>Relatório de ${esc(periodo)}</span></div>
@@ -1175,6 +1204,7 @@ export default function App() {
   const [excluir, setExcluir] = useState(null);
   const [ver, setVer] = useState(null);
   const [qt, setQt] = useState(null);
+  const [carregando, setCarregando] = useState(true);
   const [reset, setReset] = useState(() => {
     try { const q = new URLSearchParams(window.location.search); return q.get("mode") === "resetPassword" ? q.get("oobCode") : null; } catch { return null; }
   });
@@ -1214,9 +1244,10 @@ export default function App() {
 
   useEffect(() => {
     if (!user) return;
+    setCarregando(true);
     return onSnapshot(query(collection(db, "levantamentos"), orderBy("criadoEm", "desc")),
-      (s) => setLevs(s.docs.map((d) => { const x = d.data(); return { id: d.id, ...x, status: x.status === "Em Análise" ? "Cotada" : x.status }; })),
-      () => setErroGlobal("Sem permissão para ler os levantamentos."));
+      (s) => { setLevs(s.docs.map((d) => { const x = d.data(); return { id: d.id, ...x, status: x.status === "Em Análise" ? "Cotada" : x.status }; })); setCarregando(false); },
+      () => { setErroGlobal("Sem permissão para ler os levantamentos."); setCarregando(false); });
   }, [user]);
 
   const entrar = (u) => {
@@ -1263,6 +1294,7 @@ export default function App() {
       solicitante: f.solicitante.trim(), email: f.email.trim(), telefone: f.telefone.trim(),
       temProjeto: !!f.temProjeto, temSondagem: !!f.temSondagem, revisao: !!f.revisao,
       dataAprovacao: f.status === "Aprovado" ? f.dataAprovacao : "",
+      aguardandoCliente: !!f.aguardandoCliente && !f.precificacao,
       quantidades: Object.fromEntries(f.servicos.map((sv) => {
         const q = f.quantidades?.[sv];
         if (!q) return null;
@@ -1349,15 +1381,15 @@ export default function App() {
             <Search size={16} className="absolute left-3.5 top-3.5 text-gray-400" />
             <input className={inputCls + " bg-white pl-10 shadow-sm"} placeholder="Buscar por número, cliente ou endereço" value={busca} onChange={(e) => setBusca(e.target.value)} />
           </div>
-          <button className={btnGhost + " disabled:cursor-not-allowed disabled:opacity-50"} disabled={!doMes.length} onClick={() => gerarRelatorio({ mes, itens: doMes, usuario: user })} title="Gerar relatório do mês em PDF"><FileDown size={16} />Relatório PDF</button>
+          <button className={btnGhost + " disabled:cursor-not-allowed disabled:opacity-50"} disabled={!doMes.length} onClick={() => { registrarLog(user, "Relatório", `Gerou o relatório de ${MESES[Number(mes.slice(5, 7)) - 1]} de ${mes.slice(0, 4)} (${doMes.length} ${doMes.length === 1 ? "levantamento" : "levantamentos"})`).catch(() => {}); gerarRelatorio({ mes, itens: doMes, usuario: user }); }} title="Gerar relatório do mês em PDF"><FileDown size={16} />Relatório PDF</button>
           <button className={btnPrimary} onClick={() => setForm("novo")}><Plus size={16} />Novo levantamento / obra</button>
         </div>
 
-        <section className="grid gap-4 lg:grid-cols-3">
+        <section className={`grid gap-4 lg:grid-cols-3 ${carregando ? "animate-pulse" : ""}`}>
           <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#111111] to-[#2a2a2a] p-4 text-white shadow-[0_20px_40px_-18px_rgba(17,17,17,.7)]">
             <div className="absolute -right-10 -top-10 h-40 w-40 rounded-full bg-[#af1e24]/50 blur-3xl" />
             <p className="relative flex items-center gap-2 text-sm text-gray-300"><FileText size={16} />Levantamentos em {MESES[Number(mes.slice(5, 7)) - 1]}/{mes.slice(0, 4)}</p>
-            <p className="relative text-4xl font-extrabold leading-none text-white">{doMes.length}</p>
+            <p className="relative text-4xl font-extrabold leading-none text-white">{carregando ? "–" : doMes.length}</p>
             <div className="relative mt-2 flex flex-wrap gap-2 text-xs font-semibold">
               <span className="rounded-full bg-green-600 px-3 py-1 text-white shadow-lg shadow-green-600/30">{aprov} aprovados</span>
               <span className="rounded-full bg-[#af1e24] px-3 py-1 text-white shadow-lg shadow-[#af1e24]/30">{reprov} reprovados</span>
@@ -1391,7 +1423,11 @@ export default function App() {
         </section>
 
         <div className="cards-scroll -mx-2 px-2 pb-6 pt-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
-        {lista.length ? (
+        {carregando ? (
+          <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 min-[2000px]:grid-cols-5" aria-busy="true" aria-label="Carregando levantamentos">
+            {Array.from({ length: 8 }, (_, i) => <CardSkeleton key={i} />)}
+          </section>
+        ) : lista.length ? (
           <section className="grid gap-4 [perspective:1400px] md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 min-[2000px]:grid-cols-5">
             {lista.map((l) => <Card key={l.id} l={l} onView={setVer} onQuant={setQt} onEdit={setForm} onDelete={setExcluir} />)}
           </section>
