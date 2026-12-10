@@ -1,17 +1,46 @@
+
 import { initializeApp } from "firebase/app";
 import { getAnalytics, isSupported } from "firebase/analytics";
 import { getFirestore } from "firebase/firestore";
+import { getAuth } from "firebase/auth";
 
+// Configurações do Firebase
 const firebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
-  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
-  appId: import.meta.env.VITE_FIREBASE_APP_ID,
-  measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID,
+  apiKey: "SUA_API_KEY_REAL",
+  authDomain: "levantamento-proposta.firebaseapp.com",
+  projectId: "levantamento-proposta",
+  storageBucket: "levantamento-proposta.firebasestorage.app",
+  messagingSenderId: "363227839978",
+  appId: "1:363227839978:web:c7d8a31ab26de0a029c693",
+  measurementId: "G-M0BCMS6LP9",
 };
 
-export const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app);
-isSupported().then((ok) => ok && getAnalytics(app)).catch(() => {});
+// Aplicativo principal
+const app = initializeApp(firebaseConfig);
+
+// Banco de dados
+const db = getFirestore(app);
+
+// Autenticação principal
+const auth = getAuth(app);
+auth.languageCode = "pt-BR";
+
+// Aplicativo secundário
+const appSec = initializeApp(firebaseConfig, "secundario");
+
+const authSec = getAuth(appSec);
+authSec.languageCode = "pt-BR";
+
+// Analytics
+isSupported()
+  .then((ok) => {
+    if (ok) {
+      getAnalytics(app);
+    }
+  })
+  .catch((error) => {
+    console.warn("Analytics indisponível:", error);
+  });
+
+// Exportações
+export { app, db, auth, authSec };

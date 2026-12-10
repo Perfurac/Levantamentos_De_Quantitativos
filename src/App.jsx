@@ -3,11 +3,14 @@ import { initializeApp } from "firebase/app";
 import { getAnalytics, isSupported } from "firebase/analytics";
 import {
   getFirestore, collection, doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc,
-  onSnapshot, query, orderBy, serverTimestamp, increment,
+  onSnapshot, query, orderBy, serverTimestamp, increment, deleteField, limit,
 } from "firebase/firestore";
 import {
+  getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, signOut, verifyPasswordResetCode, confirmPasswordReset,
+} from "firebase/auth";
+import {
   Plus, Search, Pencil, Trash2, LogOut, Users, History, X, Check, CheckCircle2,
-  XCircle, Clock, FileText, BarChart3, Eye, EyeOff, FileDown, Mail, Phone, RefreshCw, Ruler, MapPin, Calendar, User, Lock, HardHat, AlertTriangle, Send, Trophy,
+  XCircle, Clock, FileText, BarChart3, Eye, EyeOff, FileDown, Mail, Phone, RefreshCw, Ruler, ArrowLeft, KeyRound, MapPin, Calendar, User, Lock, HardHat, AlertTriangle, Send, Trophy,
 } from "lucide-react";
 
 /* ───────────── Firebase ───────────── */
@@ -22,6 +25,11 @@ const firebaseConfig = {
 };
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
+const auth = getAuth(app);
+auth.languageCode = "pt-BR";
+// App secundário: cria contas e envia e-mails sem derrubar a sessão de quem está logado
+const authSec = getAuth(initializeApp(firebaseConfig, "secundario"));
+authSec.languageCode = "pt-BR";
 isSupported().then((ok) => ok && getAnalytics(app)).catch(() => {});
 
 /* ───────────── Constantes ───────────── */
@@ -118,6 +126,279 @@ const Campo = ({ label, children }) => (
 const registrarLog = (usuario, acao, detalhes) =>
   addDoc(collection(db, "logs"), { data: serverTimestamp(), usuario: usuario.nome + " (" + usuario.login + ")", acao, detalhes });
 
+/* ───────────── Autenticação (Firebase Auth + Firestore) ───────────── */
+const erroAuth = (e) => {
+  if (e?.message === "timeout") return "O banco de dados não respondeu a tempo. Verifique a internet e tente novamente.";
+  switch (e?.code) {
+    case "auth/network-request-failed": return "Sem conexão com a internet. Tente novamente.";
+    case "auth/too-many-requests": return 'Muitas tentativas. Aguarde alguns minutos ou use "Esqueci minha senha".';
+    case "auth/email-already-in-use": return "Este e-mail já está em uso.";
+    case "auth/weak-password": return "A senha precisa ter pelo menos 6 caracteres.";
+    case "auth/invalid-email": return "E-mail inválido.";
+    case "auth/operation-not-allowed": return "O login por e-mail/senha não está ativado no Firebase Authentication.";
+    default: return "Não foi possível conectar ao banco. Verifique as regras do Firestore e a conexão.";
+  }
+};
+const mascarar = (email) => { const [u, d] = String(email).split("@"); return `${u.slice(0, 2)}***@${d}`; };
+const ERROS_FATAIS = ["auth/network-request-failed", "auth/too-many-requests", "auth/operation-not-allowed"];
+
+// Valida login/senha. Usuários antigos (senha no Firestore) são migrados para o Auth quando têm e-mail.
+async function autenticar(login, senha) {
+  const id = login.trim().toLowerCase();
+  const ref = doc(db, "usuarios", id);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) return null;
+  const u = snap.data();
+  const pub = { id, nome: u.nome, login: u.login || id, perfil: u.perfil, email: u.email || "" };
+  if (u.email) {
+    try {
+      await signInWithEmailAndPassword(auth, u.email, senha);
+      if (u.senha !== undefined) updateDoc(ref, { senha: deleteField() }).catch(() => {});
+      return pub;
+    } catch (e) { if (ERROS_FATAIS.includes(e.code)) throw e; }
+  }
+  if (u.senha !== undefined && u.senha === senha) {
+    if (u.email) {
+      try {
+        await createUserWithEmailAndPassword(auth, u.email, senha);
+        updateDoc(ref, { senha: deleteField() }).catch(() => {});
+      } catch (e) { if (ERROS_FATAIS.includes(e.code)) throw e; }
+    }
+    return pub;
+  }
+  return null;
+}
+
+// Garante que existe conta no Auth para o e-mail e dispara o e-mail de redefinição.
+async function enviarRedefinicao(email) {
+  try {
+    const temp = Array.from(crypto.getRandomValues(new Uint8Array(18)), (n) => n.toString(36)).join("") + "Aa1";
+    await createUserWithEmailAndPassword(authSec, email, temp);
+    await signOut(authSec);
+  } catch (e) { if (e.code !== "auth/email-already-in-use") throw e; }
+  await sendPasswordResetEmail(authSec, email);
+}
+
+async function pedirRecuperacao(login) {
+  const snap = await getDoc(doc(db, "usuarios", login.trim().toLowerCase()));
+  if (!snap.exists()) return { status: "nao-existe" };
+  const email = snap.data().email;
+  if (!email) return { status: "sem-email" };
+  await enviarRedefinicao(email);
+  return { status: "enviado", email };
+}
+
+/* ───────────── Layout das telas de autenticação ───────────── */
+function AuthShell({ icone, titulo, sub, children }) {
+  return (
+    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#0d0d0d] p-4">
+      <div className="pointer-events-none absolute -left-40 -top-40 h-[34rem] w-[34rem] rounded-full bg-[#af1e24]/40 blur-[120px]" />
+      <div className="pointer-events-none absolute -bottom-40 -right-40 h-[30rem] w-[30rem] rounded-full bg-[#af1e24]/25 blur-[120px]" />
+      <div className="pop relative w-full max-w-md overflow-hidden rounded-3xl border border-white/10 bg-white shadow-[0_40px_90px_-20px_rgba(0,0,0,.85)]">
+        <div className="relative overflow-hidden bg-gradient-to-br from-[#111111] to-[#2a2a2a] px-8 pb-12 pt-8">
+          <div className="absolute -right-10 -top-10 h-40 w-40 rounded-full bg-[#af1e24]/50 blur-3xl" />
+          <div className="absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r from-[#d62d34] to-[#af1e24]" />
+          <div className="relative mx-auto flex h-32 w-32 items-center justify-center overflow-hidden rounded-full bg-white p-3 shadow-[0_18px_40px_-12px_rgba(175,30,36,.65)] ring-4 ring-[#af1e24]">
+            <img src={LOGO} alt="Perfurac Engenharia de Fundações" className="h-full w-full object-contain" />
+          </div>
+        </div>
+        <div className="px-8 pb-8">
+          <div className="relative -mt-7 mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-[#d62d34] to-[#8f181d] text-white shadow-lg shadow-[#af1e24]/40 ring-4 ring-white">{icone}</div>
+          <h2 className="mt-3 text-center text-2xl font-extrabold text-[#111111]">{titulo}</h2>
+          <p className="mt-1 text-center text-sm text-gray-500">{sub}</p>
+          <div className="mt-6">{children}</div>
+          <p className="mt-6 text-center text-xs text-gray-400">Fides - Honor - Labor</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const SenhaInput = ({ value, onChange, mostrar, onToggle, placeholder }) => (
+  <div className="relative">
+    <Lock size={16} className="absolute left-3 top-3 text-gray-400" />
+    <input type={mostrar ? "text" : "password"} className={inputCls + " pl-9 pr-11"} value={value} onChange={onChange} placeholder={placeholder} autoComplete="new-password" required />
+    {onToggle && (
+      <button type="button" onClick={onToggle} aria-label={mostrar ? "Ocultar senha" : "Mostrar senha"} className="absolute right-2 top-1.5 rounded-lg p-1.5 text-gray-400 transition hover:bg-[#af1e24]/10 hover:text-[#af1e24]">
+        {mostrar ? <EyeOff size={18} /> : <Eye size={18} />}
+      </button>
+    )}
+  </div>
+);
+
+/* ───────────── Esqueci minha senha ───────────── */
+function RecuperarSenha({ loginInicial, onVoltar }) {
+  const [login, setLogin] = useState(loginInicial || "");
+  const [erro, setErro] = useState("");
+  const [estado, setEstado] = useState(null);
+  const [enviado, setEnviado] = useState("");
+  const [espera, setEspera] = useState(0);
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const limite = (ms) => new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), ms));
+
+  useEffect(() => {
+    if (espera <= 0) return;
+    const t = setTimeout(() => setEspera((v) => v - 1), 1000);
+    return () => clearTimeout(t);
+  }, [espera]);
+
+  const enviar = async (e) => {
+    e?.preventDefault();
+    if (estado) return;
+    setErro("");
+    const inicio = Date.now();
+    setEstado({ fase: "loading", textos: { loading: "Enviando e-mail...", sub: "Preparando o link de recuperação. Aguarde.", ok: "E-mail enviado!", okSub: "Verifique sua caixa de entrada." } });
+    try {
+      const r = await Promise.race([pedirRecuperacao(login), limite(25000)]);
+      if (r.status !== "enviado") {
+        setEstado(null);
+        setErro(r.status === "sem-email" ? "Este usuário não tem e-mail cadastrado. Peça ao administrador (master) para cadastrar." : "Login não encontrado.");
+        return;
+      }
+      const falta = 2000 - (Date.now() - inicio);
+      if (falta > 0) await sleep(falta);
+      setEstado({ fase: "ok", textos: { ok: "E-mail enviado!", okSub: "Verifique sua caixa de entrada." } });
+      await sleep(900);
+      setEstado(null); setEnviado(mascarar(r.email)); setEspera(30);
+    } catch (err) { setEstado(null); setErro(erroAuth(err)); }
+  };
+
+  return (
+    <>
+      {enviado ? (
+        <AuthShell icone={<Mail size={26} />} titulo="Verifique seu e-mail" sub={`Enviamos o link de recuperação para ${enviado}`}>
+          <div className="rounded-xl border border-gray-200 bg-[#f8f9fa] p-3.5 text-sm text-gray-600">
+            <ul className="space-y-2">
+              {["Confira também a caixa de spam ou lixo eletrônico.", "O link vale por tempo limitado e só pode ser usado uma vez.", "Não recebeu? Você pode reenviar em instantes."].map((t) => (
+                <li key={t} className="flex gap-2"><CheckCircle2 size={15} className="mt-0.5 shrink-0 text-[#af1e24]" />{t}</li>
+              ))}
+            </ul>
+          </div>
+          {erro && <p className="mt-3 flex items-center gap-2 text-sm text-[#af1e24]"><AlertTriangle size={16} />{erro}</p>}
+          <div className="mt-5 space-y-2">
+            <button type="button" className={btnPrimary + " w-full"} onClick={onVoltar}><ArrowLeft size={16} />Voltar ao login</button>
+            <button type="button" className={btnGhost + " w-full disabled:cursor-not-allowed disabled:opacity-50"} disabled={espera > 0 || !!estado} onClick={() => enviar()}>
+              {espera > 0 ? `Reenviar e-mail em ${espera}s` : "Reenviar e-mail"}
+            </button>
+          </div>
+        </AuthShell>
+      ) : (
+        <AuthShell icone={<KeyRound size={26} />} titulo="Esqueceu a senha?" sub="Sem problema! Informe seu login e enviaremos um link para criar uma nova senha.">
+          <form onSubmit={enviar} className="space-y-4">
+            <Campo label="Login">
+              <div className="relative"><User size={16} className="absolute left-3 top-3 text-gray-400" />
+                <input className={inputCls + " pl-9"} value={login} onChange={(e) => setLogin(e.target.value)} autoFocus required /></div>
+            </Campo>
+            {erro && <p className="flex items-start gap-2 rounded-xl bg-red-50 p-3 text-sm text-[#af1e24]"><AlertTriangle size={16} className="mt-0.5 shrink-0" />{erro}</p>}
+            <button className={btnPrimary + " w-full text-base"} disabled={!!estado}><Mail size={16} />Enviar link de recuperação</button>
+            <button type="button" onClick={onVoltar} className="flex w-full items-center justify-center gap-1.5 text-sm font-semibold text-gray-600 hover:text-[#af1e24]"><ArrowLeft size={15} />Voltar ao login</button>
+          </form>
+        </AuthShell>
+      )}
+      {estado && <SalvandoOverlay estado={estado} />}
+    </>
+  );
+}
+
+/* ───────────── Redefinir senha (link do e-mail) ───────────── */
+const forcaSenha = (p) => {
+  let n = 0;
+  if (p.length >= 6) n++;
+  if (p.length >= 8) n++;
+  if (/[A-Z]/.test(p) && /[a-z]/.test(p)) n++;
+  if (/\d/.test(p) && /[^A-Za-z0-9]/.test(p)) n++;
+  return n;
+};
+
+function ResetSenha({ oobCode, onFim }) {
+  const [fase, setFase] = useState("verificando");
+  const [email, setEmail] = useState("");
+  const [nova, setNova] = useState("");
+  const [conf, setConf] = useState("");
+  const [mostrar, setMostrar] = useState(false);
+  const [erro, setErro] = useState("");
+  const [estado, setEstado] = useState(null);
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  useEffect(() => {
+    verifyPasswordResetCode(auth, oobCode).then((em) => { setEmail(em); setFase("form"); }).catch(() => setFase("invalido"));
+  }, [oobCode]);
+
+  const enviar = async (e) => {
+    e.preventDefault();
+    if (estado) return;
+    if (nova.length < 6) return setErro("A senha precisa ter pelo menos 6 caracteres.");
+    if (nova !== conf) return setErro("As senhas não conferem.");
+    setErro("");
+    const inicio = Date.now();
+    setEstado({ fase: "loading", textos: { loading: "Salvando nova senha...", sub: "Aguarde um instante.", ok: "Senha alterada!", okSub: "Agora é só entrar." } });
+    try {
+      const limite = new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 20000));
+      await Promise.race([confirmPasswordReset(auth, oobCode, nova), limite]);
+      const falta = 2000 - (Date.now() - inicio);
+      if (falta > 0) await sleep(falta);
+      setEstado({ fase: "ok", textos: { ok: "Senha alterada!", okSub: "Agora é só entrar." } });
+      await sleep(900);
+      setEstado(null); setFase("sucesso");
+    } catch (err) {
+      setEstado(null);
+      if (err.code === "auth/expired-action-code" || err.code === "auth/invalid-action-code") setFase("invalido");
+      else setErro(err.code === "auth/weak-password" ? "Essa senha é muito fraca. Escolha outra." : erroAuth(err));
+    }
+  };
+
+  const n = forcaSenha(nova);
+  const rotulos = ["Muito fraca", "Fraca", "Média", "Boa", "Forte"];
+  const cores = ["#af1e24", "#af1e24", "#f59e0b", "#16a34a", "#16a34a"];
+
+  return (
+    <>
+      {fase === "verificando" && (
+        <AuthShell icone={<Lock size={26} />} titulo="Verificando link..." sub="Só um instante.">
+          <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-gray-200 border-t-[#af1e24]" />
+        </AuthShell>
+      )}
+      {fase === "invalido" && (
+        <AuthShell icone={<AlertTriangle size={26} />} titulo="Link inválido ou expirado" sub="Esse link de recuperação já foi usado ou passou do prazo.">
+          <p className="mb-5 text-center text-sm text-gray-600">Volte ao login e use "Esqueci minha senha" para receber um novo link.</p>
+          <button className={btnPrimary + " w-full"} onClick={onFim}><ArrowLeft size={16} />Ir para o login</button>
+        </AuthShell>
+      )}
+      {fase === "sucesso" && (
+        <AuthShell icone={<CheckCircle2 size={26} />} titulo="Senha alterada!" sub="Sua nova senha já está valendo.">
+          <button className={btnPrimary + " w-full text-base"} onClick={onFim}>Ir para o login</button>
+        </AuthShell>
+      )}
+      {fase === "form" && (
+        <AuthShell icone={<KeyRound size={26} />} titulo="Criar nova senha" sub={`Defina a nova senha de ${mascarar(email)}`}>
+          <form onSubmit={enviar} className="space-y-4">
+            <Campo label="Nova senha">
+              <SenhaInput value={nova} onChange={(e) => setNova(e.target.value)} mostrar={mostrar} onToggle={() => setMostrar((v) => !v)} placeholder="Mínimo 6 caracteres" />
+            </Campo>
+            {nova && (
+              <div>
+                <div className="flex gap-1.5">{[0, 1, 2, 3].map((i) => <span key={i} className="h-1.5 flex-1 rounded-full transition-all" style={{ backgroundColor: i < n ? cores[n] : "#e5e7eb" }} />)}</div>
+                <p className="mt-1 text-xs font-semibold" style={{ color: cores[n] }}>Força da senha: {rotulos[n]}</p>
+              </div>
+            )}
+            <Campo label="Confirmar nova senha">
+              <SenhaInput value={conf} onChange={(e) => setConf(e.target.value)} mostrar={mostrar} placeholder="Repita a senha" />
+            </Campo>
+            {conf && (
+              <p className={`flex items-center gap-1.5 text-xs font-semibold ${conf === nova ? "text-green-700" : "text-[#af1e24]"}`}>
+                {conf === nova ? <><Check size={14} />As senhas conferem</> : <><X size={14} />As senhas não conferem</>}
+              </p>
+            )}
+            {erro && <p className="flex items-start gap-2 rounded-xl bg-red-50 p-3 text-sm text-[#af1e24]"><AlertTriangle size={16} className="mt-0.5 shrink-0" />{erro}</p>}
+            <button className={btnPrimary + " w-full text-base"} disabled={!!estado}>Salvar nova senha</button>
+          </form>
+        </AuthShell>
+      )}
+      {estado && <SalvandoOverlay estado={estado} />}
+    </>
+  );
+}
+
 /* ───────────── Login ───────────── */
 function Login({ onLogin }) {
   const [login, setLogin] = useState("");
@@ -125,29 +406,29 @@ function Login({ onLogin }) {
   const [erro, setErro] = useState("");
   const [estado, setEstado] = useState(null);
   const [mostrar, setMostrar] = useState(false);
+  const [recuperando, setRecuperando] = useState(false);
+  const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+  const limite = (ms) => new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), ms));
 
   const entrar = async (e) => {
     e.preventDefault();
     if (estado) return;
     setErro("");
     const inicio = Date.now();
-    const espera = (ms) => new Promise((r) => setTimeout(r, ms));
     setEstado({ fase: "loading", textos: { loading: "Entrando no sistema...", sub: "Verificando suas credenciais. Aguarde.", ok: "Bem-vindo!", okSub: "Acesso liberado." } });
     try {
-      const limite = new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 20000));
-      const snap = await Promise.race([getDoc(doc(db, "usuarios", login.trim().toLowerCase())), limite]);
-      if (!snap.exists() || snap.data().senha !== senha) { setEstado(null); setErro("Login ou senha incorretos."); return; }
+      const u = await Promise.race([autenticar(login, senha), limite(20000)]);
+      if (!u) { setEstado(null); setErro("Login ou senha incorretos."); return; }
       const falta = 2000 - (Date.now() - inicio);
       if (falta > 0) await espera(falta);
       setEstado({ fase: "ok", textos: { ok: "Bem-vindo!", okSub: "Acesso liberado." } });
-      updateDoc(doc(db, "usuarios", snap.id), { ultimoAcesso: serverTimestamp(), totalAcessos: increment(1) }).catch(() => {});
       await espera(700);
-      onLogin({ id: snap.id, ...snap.data() });
-    } catch (err) {
-      setEstado(null);
-      setErro(err.message === "timeout" ? "O banco de dados não respondeu a tempo. Verifique a internet e tente novamente." : "Não foi possível conectar ao banco. Verifique as regras do Firestore.");
-    }
+      try { sessionStorage.setItem("perfurac_via_login", "1"); } catch {}
+      onLogin(u);
+    } catch (err) { setEstado(null); setErro(erroAuth(err)); }
   };
+
+  if (recuperando) return <RecuperarSenha loginInicial={login} onVoltar={() => setRecuperando(false)} />;
 
   return (
     <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#0d0d0d] p-4">
@@ -172,6 +453,9 @@ function Login({ onLogin }) {
                 {mostrar ? <EyeOff size={18} /> : <Eye size={18} />}
               </button></div>
           </Campo>
+          <div className="-mt-2 text-right">
+            <button type="button" onClick={() => { setRecuperando(true); setErro(""); }} className="text-sm font-semibold text-[#af1e24] hover:underline">Esqueci minha senha</button>
+          </div>
           {erro && <p className="flex items-center gap-2 text-sm text-[#af1e24]"><AlertTriangle size={16} />{erro}</p>}
           <button className={btnPrimary + " w-full text-base"} disabled={!!estado}>Entrar</button>
         </div>
@@ -397,20 +681,48 @@ function FormLevantamento({ inicial, clientes, perfis, proximo, onClose, onSave 
 /* ───────────── Gerenciar usuários (master) ───────────── */
 function ModalUsuarios({ usuarioAtual, onClose }) {
   const [lista, setLista] = useState([]);
-  const [f, setF] = useState({ nome: "", login: "", senha: "", perfil: "comum" });
+  const [f, setF] = useState({ nome: "", login: "", email: "", senha: "", perfil: "comum" });
   const [erro, setErro] = useState("");
   const [ok, setOk] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [edit, setEdit] = useState(null);
 
   useEffect(() => onSnapshot(collection(db, "usuarios"), (s) => setLista(s.docs.map((d) => ({ id: d.id, ...d.data() })))), []);
 
   const criar = async (e) => {
     e.preventDefault(); setErro(""); setOk("");
     const id = f.login.trim().toLowerCase();
+    const email = f.email.trim().toLowerCase();
     if (!/^[a-z0-9._-]+$/.test(id)) return setErro("Login: use apenas letras, números, ponto, hífen ou sublinhado.");
-    if ((await getDoc(doc(db, "usuarios", id))).exists()) return setErro("Este login já existe.");
-    await setDoc(doc(db, "usuarios", id), { nome: f.nome.trim(), login: id, senha: f.senha, perfil: f.perfil, criadoEm: serverTimestamp() });
-    await registrarLog(usuarioAtual, "Criou", `Criou o usuário ${id} (${f.nome}) - perfil ${f.perfil}`);
-    setF({ nome: "", login: "", senha: "", perfil: "comum" }); setOk("Usuário criado.");
+    setBusy(true);
+    try {
+      if ((await getDoc(doc(db, "usuarios", id))).exists()) { setErro("Este login já existe."); return; }
+      await createUserWithEmailAndPassword(authSec, email, f.senha);
+      await signOut(authSec);
+      await setDoc(doc(db, "usuarios", id), { nome: f.nome.trim(), login: id, email, perfil: f.perfil, criadoEm: serverTimestamp() });
+      await registrarLog(usuarioAtual, "Criou", `Criou o usuário ${id} (${f.nome}) - perfil ${f.perfil}`);
+      setF({ nome: "", login: "", email: "", senha: "", perfil: "comum" }); setOk("Usuário criado.");
+    } catch (err) { setErro(erroAuth(err)); } finally { setBusy(false); }
+  };
+
+  const salvarEmail = async (u) => {
+    const email = edit.v.trim().toLowerCase();
+    if (!/^\S+@\S+\.\S+$/.test(email)) return setErro("Informe um e-mail válido.");
+    setErro(""); setOk("");
+    try {
+      await updateDoc(doc(db, "usuarios", u.id), { email });
+      await registrarLog(usuarioAtual, "Editou", `Definiu o e-mail do usuário ${u.login}`);
+      setEdit(null); setOk("E-mail salvo.");
+    } catch (err) { setErro(erroAuth(err)); }
+  };
+
+  const redefinir = async (u) => {
+    setErro(""); setOk("");
+    try {
+      await enviarRedefinicao(u.email);
+      await registrarLog(usuarioAtual, "Editou", `Enviou e-mail de redefinição de senha para ${u.login}`);
+      setOk(`E-mail de redefinição enviado para ${mascarar(u.email)}.`);
+    } catch (err) { setErro(erroAuth(err)); }
   };
 
   return (
@@ -418,23 +730,38 @@ function ModalUsuarios({ usuarioAtual, onClose }) {
       <form onSubmit={criar} className="grid gap-3 sm:grid-cols-2">
         <Campo label="Nome"><input className={inputCls} value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} required /></Campo>
         <Campo label="Login"><input className={inputCls} value={f.login} onChange={(e) => setF({ ...f, login: e.target.value })} required /></Campo>
-        <Campo label="Senha"><input type="text" className={inputCls} value={f.senha} onChange={(e) => setF({ ...f, senha: e.target.value })} required minLength={4} /></Campo>
+        <Campo label="E-mail (para recuperar a senha)"><input type="email" className={inputCls} value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} placeholder="nome@empresa.com" required /></Campo>
+        <Campo label="Senha inicial (mínimo 6 caracteres)"><input type="text" className={inputCls} value={f.senha} onChange={(e) => setF({ ...f, senha: e.target.value })} required minLength={6} /></Campo>
         <Campo label="Perfil">
           <select className={inputCls} value={f.perfil} onChange={(e) => setF({ ...f, perfil: e.target.value })}>
             <option value="comum">Comum</option><option value="master">Master</option>
           </select>
         </Campo>
-        <div className="sm:col-span-2 flex items-center justify-between">
+        <div className="flex items-end justify-between gap-3">
           <span className={`text-sm ${erro ? "text-[#af1e24]" : "text-green-700"}`}>{erro || ok}</span>
-          <button className={btnPrimary}><Plus size={16} />Criar usuário</button>
+          <button className={btnPrimary} disabled={busy}><Plus size={16} />{busy ? "Criando..." : "Criar usuário"}</button>
         </div>
       </form>
       <div className="mt-5 divide-y divide-gray-200 rounded-lg border border-gray-200">
         {[...lista].sort((a, b) => (b.ultimoAcesso?.seconds || 0) - (a.ultimoAcesso?.seconds || 0)).map((u) => (
-          <div key={u.id} className="flex items-center justify-between px-3 py-2 text-sm">
-            <div><p className="font-medium">{u.nome}</p><p className="text-gray-500">@{u.login}</p>
-              <p className="flex items-center gap-1 text-xs text-gray-500"><Clock size={12} />{u.ultimoAcesso ? `Último acesso: ${fmtTs(u.ultimoAcesso)}` : "Nunca acessou"}{u.totalAcessos ? ` · ${u.totalAcessos} ${u.totalAcessos === 1 ? "acesso" : "acessos"}` : ""}</p></div>
-            <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${u.perfil === "master" ? "bg-[#af1e24] text-white" : "bg-gray-200 text-[#1f1f1f]"}`}>
+          <div key={u.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+            <div className="min-w-0">
+              <p className="font-medium">{u.nome}</p><p className="text-gray-500">@{u.login}</p>
+              <p className="flex items-center gap-1 text-xs text-gray-500"><Clock size={12} />{u.ultimoAcesso ? `Último acesso: ${fmtTs(u.ultimoAcesso)}` : "Nunca acessou"}{u.totalAcessos ? ` · ${u.totalAcessos} ${u.totalAcessos === 1 ? "acesso" : "acessos"}` : ""}</p>
+              <p className="flex items-center gap-1 text-xs text-gray-500"><Mail size={12} />{u.email || "Sem e-mail cadastrado"}</p>
+              {edit?.id === u.id ? (
+                <div className="mt-1 flex flex-wrap gap-1.5">
+                  <input type="email" className={inputCls} style={{ width: 220, paddingTop: 4, paddingBottom: 4 }} placeholder="nome@empresa.com" value={edit.v} onChange={(e) => setEdit({ ...edit, v: e.target.value })} />
+                  <button type="button" onClick={() => salvarEmail(u)} className="rounded-lg bg-[#af1e24] px-3 text-xs font-semibold text-white">Salvar</button>
+                  <button type="button" onClick={() => setEdit(null)} className="rounded-lg border border-gray-300 px-3 text-xs font-semibold">Cancelar</button>
+                </div>
+              ) : u.email ? (
+                <button type="button" onClick={() => redefinir(u)} className="mt-1 text-xs font-semibold text-[#af1e24] hover:underline">Enviar e-mail de redefinição de senha</button>
+              ) : (
+                <button type="button" onClick={() => setEdit({ id: u.id, v: "" })} className="mt-1 text-xs font-semibold text-[#af1e24] hover:underline">Adicionar e-mail</button>
+              )}
+            </div>
+            <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${u.perfil === "master" ? "bg-[#af1e24] text-white" : "bg-gray-200 text-[#1f1f1f]"}`}>
               {u.perfil === "master" ? "Master" : "Comum"}</span>
           </div>
         ))}
@@ -446,13 +773,24 @@ function ModalUsuarios({ usuarioAtual, onClose }) {
 /* ───────────── Auditoria (master) ───────────── */
 function ModalAuditoria({ onClose }) {
   const [logs, setLogs] = useState([]);
-  useEffect(() => onSnapshot(query(collection(db, "logs"), orderBy("data", "desc")), (s) => setLogs(s.docs.map((d) => ({ id: d.id, ...d.data() })))), []);
-  const cor = { Criou: "bg-green-100 text-green-800", Editou: "bg-amber-100 text-amber-800", Excluiu: "bg-[#af1e24] text-white" };
+  const [filtro, setFiltro] = useState("Todos");
+  useEffect(() => onSnapshot(query(collection(db, "logs"), orderBy("data", "desc"), limit(500)), (s) => setLogs(s.docs.map((d) => ({ id: d.id, ...d.data() })))), []);
+  const cor = { Entrou: "bg-[#111111] text-white", Criou: "bg-green-100 text-green-800", Editou: "bg-amber-100 text-amber-800", Excluiu: "bg-[#af1e24] text-white" };
+  const vis = filtro === "Todos" ? logs : logs.filter((l) => l.acao === filtro);
+  const filtros = ["Todos", "Entrou", "Criou", "Editou", "Excluiu"];
   return (
     <Modal title="Histórico de alterações (auditoria)" onClose={onClose} wide logo>
-      {!logs.length && <p className="text-sm text-gray-500">Nenhuma ação registrada ainda.</p>}
+      <div className="mb-3 flex flex-wrap gap-2">
+        {filtros.map((f) => (
+          <button key={f} type="button" onClick={() => setFiltro(f)}
+            className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${filtro === f ? "border-[#af1e24] bg-[#af1e24] text-white shadow" : "border-gray-300 bg-white text-[#1f1f1f] hover:border-[#af1e24]"}`}>
+            {f === "Entrou" ? "Entradas" : f === "Todos" ? "Todos" : f + (f === "Criou" ? "" : "")} ({f === "Todos" ? logs.length : logs.filter((l) => l.acao === f).length})
+          </button>
+        ))}
+      </div>
+      {!vis.length && <p className="text-sm text-gray-500">Nenhum registro encontrado.</p>}
       <div className="max-h-[60vh] divide-y divide-gray-200 overflow-y-auto rounded-lg border border-gray-200">
-        {logs.map((l) => (
+        {vis.map((l) => (
           <div key={l.id} className="space-y-1 px-3 py-2 text-sm">
             <div className="flex flex-wrap items-center gap-2">
               <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${cor[l.acao] || "bg-gray-200"}`}>{l.acao}</span>
@@ -463,6 +801,7 @@ function ModalAuditoria({ onClose }) {
           </div>
         ))}
       </div>
+      {logs.length >= 500 && <p className="mt-2 text-xs text-gray-500">Mostrando os 500 registros mais recentes.</p>}
     </Modal>
   );
 }
@@ -754,8 +1093,8 @@ tbody tr:nth-child(even){background:#f8f9fa}
 <p style="margin:8px 0 0;color:#4b5563">Taxa de aprovação (aprovados entre os já decididos): <b>${taxa}%</b></p>
 
 <h2>Ranking de serviços cotados</h2>
-${rank.length ? `<table><thead><tr><th class="c">#</th><th>Serviço</th><th class="c">Cotações</th><th class="c">Aprovados</th><th class="c">Quantitativo</th><th class="c">% dos levantamentos</th><th>Volume</th></tr></thead><tbody>
-${rank.map(([sv, st], i) => `<tr><td class="pos">${i + 1}º</td><td><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${corServico(sv)};margin-right:6px"></span><b>${esc(sv)}</b></td><td class="c">${st.cot}</td><td class="c">${st.apr}</td><td class="c">${esc(somaQtd(itens, sv)) || "—"}</td><td class="c">${Math.round((st.cot / total) * 100)}%</td><td><div class="bar"><i style="width:${(st.cot / max) * 100}%;background:${corServico(sv)}"></i></div></td></tr>`).join("")}
+${rank.length ? `<table><thead><tr><th class="c">#</th><th>Serviço</th><th class="c">Cotações</th><th class="c">Aprovados</th><th class="c">% dos levantamentos</th><th>Volume</th></tr></thead><tbody>
+${rank.map(([sv, st], i) => `<tr><td class="pos">${i + 1}º</td><td><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${corServico(sv)};margin-right:6px"></span><b>${esc(sv)}</b></td><td class="c">${st.cot}</td><td class="c">${st.apr}</td><td class="c">${Math.round((st.cot / total) * 100)}%</td><td><div class="bar"><i style="width:${(st.cot / max) * 100}%;background:${corServico(sv)}"></i></div></td></tr>`).join("")}
 </tbody></table>` : `<p class="vazio">Sem serviços cotados no período.</p>`}
 
 <h2>Levantamentos do mês</h2>
@@ -836,6 +1175,9 @@ export default function App() {
   const [excluir, setExcluir] = useState(null);
   const [ver, setVer] = useState(null);
   const [qt, setQt] = useState(null);
+  const [reset, setReset] = useState(() => {
+    try { const q = new URLSearchParams(window.location.search); return q.get("mode") === "resetPassword" ? q.get("oobCode") : null; } catch { return null; }
+  });
   const [salvando, setSalvando] = useState(null);
   const [painel, setPainel] = useState(null); // "usuarios" | "auditoria"
   const [erroGlobal, setErroGlobal] = useState("");
@@ -857,6 +1199,19 @@ export default function App() {
     })();
   }, []);
 
+  // Registra cada entrada no sistema (login novo ou sessão salva reaberta) uma vez por aba
+  useEffect(() => {
+    if (!user) return;
+    try {
+      if (sessionStorage.getItem("perfurac_registrado")) return;
+      sessionStorage.setItem("perfurac_registrado", "1");
+      const viaLogin = sessionStorage.getItem("perfurac_via_login") === "1";
+      sessionStorage.removeItem("perfurac_via_login");
+      registrarLog(user, "Entrou", viaLogin ? "Entrou no sistema (login)" : "Abriu o sistema (sessão salva)").catch(() => {});
+      updateDoc(doc(db, "usuarios", user.id), { ultimoAcesso: serverTimestamp(), totalAcessos: increment(1) }).catch(() => {});
+    } catch {}
+  }, [user]);
+
   useEffect(() => {
     if (!user) return;
     return onSnapshot(query(collection(db, "levantamentos"), orderBy("criadoEm", "desc")),
@@ -869,7 +1224,7 @@ export default function App() {
     try { localStorage.setItem("perfurac_user", JSON.stringify(sess)); } catch {}
     setUser(sess);
   };
-  const sair = () => { try { localStorage.removeItem("perfurac_user"); } catch {} setUser(null); };
+  const sair = () => { try { localStorage.removeItem("perfurac_user"); sessionStorage.removeItem("perfurac_registrado"); } catch {} signOut(auth).catch(() => {}); setUser(null); };
 
   const clientes = useMemo(() => [...new Set(levs.map((l) => l.cliente))].sort(), [levs]);
   const anos = useMemo(() => {
@@ -952,6 +1307,7 @@ export default function App() {
     setExcluir(null);
   };
 
+  if (reset) return <ResetSenha oobCode={reset} onFim={() => { try { window.history.replaceState({}, "", window.location.pathname); } catch {} setReset(null); }} />;
   if (!pronto) return <div className="min-h-screen bg-[#0d0d0d]"><SalvandoOverlay estado={{ fase: "loading", textos: { loading: "Conectando ao sistema...", sub: "Verificando o banco de dados. Aguarde." } }} /></div>;
   if (!user) return <><Login onLogin={entrar} />{erroGlobal && <p className="fixed bottom-4 left-1/2 -translate-x-1/2 rounded bg-white px-3 py-2 text-sm text-[#af1e24]">{erroGlobal}</p>}</>;
 
