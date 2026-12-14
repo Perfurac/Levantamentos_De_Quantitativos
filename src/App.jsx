@@ -67,6 +67,7 @@ const somaQtd = (itens, sv) => {
   return Object.entries(t).map(([u, v]) => `${fmtN(Math.round(v * 100) / 100)} ${u}`).join(" + ");
 };
 const estaAguardando = (l) => !!(l.aguardandoCliente && !(l.precificacao && l.precificadores?.length));
+const estaAnalise = (l) => !!(l.analiseInterna && !(l.precificacao && l.precificadores?.length));
 const temQuant = (l) => Object.values(l.quantidades || {}).some((q) => normQ(q));
 const novoQ = (sv) => (SERVICO_TIPO[sv] ? { itens: [{ d: "", m: "" }] } : { qtd: "", un: SERVICO_UN[sv] || "un" });
 const qDe = (quant, sv) => {
@@ -74,7 +75,7 @@ const qDe = (quant, sv) => {
   if (SERVICO_TIPO[sv]) { if (q?.itens) return q; if (qtdValida(q)) return { itens: [{ d: "", m: String(q.qtd) }] }; return novoQ(sv); }
   return q || novoQ(sv);
 };
-const EXTRAS = { aguardandoCliente: false, quantidades: {}, precificadores: [], solicitante: "", email: "", telefone: "", temProjeto: false, temSondagem: false, revisao: false, dataAprovacao: "" };
+const EXTRAS = { analiseInterna: false, aguardandoCliente: false, quantidades: {}, precificadores: [], solicitante: "", email: "", telefone: "", temProjeto: false, temSondagem: false, revisao: false, dataAprovacao: "" };
 const STATUS = ["Cotada", "Aprovado", "Reprovado"];
 const STATUS_SEL = {
   Cotada: "border-amber-500 bg-amber-400 text-[#111111]",
@@ -124,8 +125,8 @@ const Campo = ({ label, children }) => (
 );
 
 /* ───────────── Log de auditoria ───────────── */
-const registrarLog = (usuario, acao, detalhes) =>
-  addDoc(collection(db, "logs"), { data: serverTimestamp(), usuario: usuario.nome + " (" + usuario.login + ")", acao, detalhes });
+const registrarLog = (usuario, acao, detalhes, extra = {}) =>
+  addDoc(collection(db, "logs"), { data: serverTimestamp(), usuario: usuario.nome + " (" + usuario.login + ")", acao, detalhes, ...extra });
 
 /* ───────────── Autenticação (Firebase Auth + Firestore) ───────────── */
 const erroAuth = (e) => {
@@ -543,7 +544,7 @@ function FormLevantamento({ inicial, clientes, perfis, proximo, onClose, onSave 
 
         <div className="rounded-xl border border-gray-200 bg-[#f8f9fa] p-3.5">
           <label className="flex cursor-pointer items-center gap-3 text-sm font-medium">
-            <input type="checkbox" className="h-4 w-4 accent-[#af1e24]" checked={f.precificacao} onChange={(e) => { const v = e.target.checked; setF((p) => ({ ...p, precificacao: v, aguardandoCliente: v ? false : p.aguardandoCliente })); }} />
+            <input type="checkbox" className="h-4 w-4 accent-[#af1e24]" checked={f.precificacao} onChange={(e) => { const v = e.target.checked; setF((p) => ({ ...p, precificacao: v, aguardandoCliente: v ? false : p.aguardandoCliente, analiseInterna: v ? false : p.analiseInterna })); }} />
             Enviada para precificação
           </label>
           {f.precificacao && (
@@ -568,8 +569,11 @@ function FormLevantamento({ inicial, clientes, perfis, proximo, onClose, onSave 
           )}
         </div>
 
-        <Toggle checked={!!f.aguardandoCliente} onChange={(v) => setF((p) => ({ ...p, aguardandoCliente: v, precificacao: v ? false : p.precificacao, precificadores: v ? [] : p.precificadores, dataPrecificacao: v ? "" : p.dataPrecificacao }))}>
+        <Toggle checked={!!f.aguardandoCliente} onChange={(v) => setF((p) => ({ ...p, aguardandoCliente: v, analiseInterna: v ? false : p.analiseInterna, precificacao: v ? false : p.precificacao, precificadores: v ? [] : p.precificadores, dataPrecificacao: v ? "" : p.dataPrecificacao }))}>
           <AlertTriangle size={14} />Aguardando informações do cliente (não enviada para precificação)
+        </Toggle>
+        <Toggle checked={!!f.analiseInterna} onChange={(v) => setF((p) => ({ ...p, analiseInterna: v, aguardandoCliente: v ? false : p.aguardandoCliente, precificacao: v ? false : p.precificacao, precificadores: v ? [] : p.precificadores, dataPrecificacao: v ? "" : p.dataPrecificacao }))}>
+          <AlertTriangle size={14} />Em análise mais criteriosa internamente (não enviada para precificação)
         </Toggle>
 
         <div>
@@ -803,6 +807,7 @@ function ModalAuditoria({ onClose }) {
               <span className="ml-auto text-xs text-gray-500">{fmtTs(l.data)}</span>
             </div>
             <p className="text-gray-700">{l.detalhes}</p>
+            {l.endereco && <p className="flex items-start gap-1 text-[11px] leading-tight text-gray-500"><MapPin size={11} className="mt-px shrink-0 text-[#af1e24]" />{l.endereco}</p>}
           </div>
         ))}
       </div>
@@ -815,6 +820,7 @@ function ModalAuditoria({ onClose }) {
 function ModalVisualizar({ l, onClose }) {
   const parcial = l.status === "Aprovado" && l.tipoAprovacao === "parcial";
   const aguard = estaAguardando(l);
+  const analise = estaAnalise(l);
   const Linha = ({ icon: I, label, children }) => (
     <div className="rounded-xl border border-gray-200 bg-[#f8f9fa] p-3">
       <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-gray-500"><I size={13} className="text-[#af1e24]" />{label}</p>
@@ -848,7 +854,7 @@ function ModalVisualizar({ l, onClose }) {
           {l.revisao && <span className="inline-flex items-center gap-1 rounded-lg bg-[#111111] px-2 py-1 text-xs font-semibold text-white"><RefreshCw size={12} />Revisão</span>}
         </div>
         {l.status === "Aprovado" && l.dataAprovacao && <Linha icon={CheckCircle2} label="Data de aprovação da proposta">{fmtData(l.dataAprovacao)}</Linha>}
-        {aguard ? null : l.precificacao ? (
+        {aguard || analise ? null : l.precificacao ? (
           <p className="flex items-center gap-2 rounded-xl bg-yellow-300 px-3 py-2 text-sm font-bold text-[#af1e24] ring-2 ring-yellow-400">
             <Send size={15} />Enviada p/ precificação{l.precificadores?.length ? ": " + l.precificadores.join(" e ") : ""}{l.dataPrecificacao ? " em " + fmtData(l.dataPrecificacao) : ""}
           </p>
@@ -857,6 +863,9 @@ function ModalVisualizar({ l, onClose }) {
         )}
         {aguard && (
           <p className="flex items-center gap-2 rounded-lg bg-[#ffffff] px-3 py-2 text-sm font-bold text-[#af1e24] ring-2 ring-[#111111]"><AlertTriangle size={15} className="shrink-0" />Não finalizada, aguardando informações do cliente.</p>
+        )}
+        {analise && !aguard && (
+          <p className="flex items-center gap-2 rounded-lg bg-[#ffffff] px-3 py-2 text-sm font-bold text-[#af1e24] ring-2 ring-[#111111]"><AlertTriangle size={15} className="shrink-0" />Não finalizada, em análise mais criteriosa internamente.</p>
         )}
         <div>
           <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">Serviços</p>
@@ -943,6 +952,7 @@ function CardSkeleton() {
 /* ───────────── Card 3D ───────────── */
 function Card({ l, onView, onQuant, onEdit, onDelete }) {
   const aguard = estaAguardando(l);
+  const analise = estaAnalise(l);
   const [t, setT] = useState({ x: 0, y: 0, on: false });
   const parcial = l.status === "Aprovado" && l.tipoAprovacao === "parcial";
   const [badgeCls, Icon] = {
@@ -1011,7 +1021,7 @@ function Card({ l, onView, onQuant, onEdit, onDelete }) {
           <Pill ok={l.temProjeto} sim="Projeto recebido" nao="Aguardando projeto" />
           <Pill ok={l.temSondagem} sim="Sondagem recebida" nao="Aguardando sondagem" />
         </div>
-        {aguard ? null : l.precificacao ? (
+        {aguard || analise ? null : l.precificacao ? (
           <p className="flex items-center gap-2 rounded-lg bg-yellow-300 px-2.5 py-1 font-bold text-[#af1e24] shadow-[0_6px_16px_-6px_rgba(175,30,36,.55)] ring-2 ring-yellow-400">
             <span className="relative flex h-2.5 w-2.5 shrink-0"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#af1e24] opacity-75" /><span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-[#af1e24]" /></span>
             <Send size={13} className="shrink-0" />
@@ -1022,6 +1032,9 @@ function Card({ l, onView, onQuant, onEdit, onDelete }) {
         )}
         {aguard && (
           <p className="flex items-center gap-2 rounded-lg bg-[#ffffff] px-2.5 py-1 font-bold text-[#af1e24] shadow-sm ring-2 ring-[#111111]"><AlertTriangle size={13} className="shrink-0" />Não finalizada, aguardando informações do cliente.</p>
+        )}
+        {analise && !aguard && (
+          <p className="flex items-center gap-2 rounded-lg bg-[#ffffff] px-2.5 py-1 font-bold text-[#af1e24] shadow-sm ring-2 ring-[#111111]"><AlertTriangle size={13} className="shrink-0" />Não finalizada, em análise mais criteriosa internamente.</p>
         )}
       </div>
 
@@ -1131,7 +1144,7 @@ ${rank.map(([sv, st], i) => `<tr><td class="pos">${i + 1}º</td><td><span style=
 ${ordenados.map((l) => {
   const parcial = l.status === "Aprovado" && l.tipoAprovacao === "parcial";
   const svs = l.servicos.map((sv) => esc(sv) + (qtdTxt(l.quantidades?.[sv]) ? " (" + esc(qtdTxt(l.quantidades?.[sv])) + ")" : "") + (parcial && l.aprovados?.includes(sv) ? " ✓" : "")).join(", ");
-  return `<tr><td><b>#${esc(l.numero)}</b>${l.revisao ? "<br><small>(Revisão)</small>" : ""}</td><td>${esc(l.cliente)}</td><td>${esc(l.endereco)}</td><td>${fmtData(l.dataLevantamento)}</td><td>${svs}</td><td><span class="tag" style="${cor[l.status]}">${esc(l.status)}${l.status === "Aprovado" ? (parcial ? " parcial" : " total") : ""}</span>${l.status === "Aprovado" && l.dataAprovacao ? `<br><small>${fmtData(l.dataAprovacao)}</small>` : ""}${estaAguardando(l) ? `<br><small style="color:#af1e24"><b>Aguardando cliente</b></small>` : ""}</td></tr>`;
+  return `<tr><td><b>#${esc(l.numero)}</b>${l.revisao ? "<br><small>(Revisão)</small>" : ""}</td><td>${esc(l.cliente)}</td><td>${esc(l.endereco)}</td><td>${fmtData(l.dataLevantamento)}</td><td>${svs}</td><td><span class="tag" style="${cor[l.status]}">${esc(l.status)}${l.status === "Aprovado" ? (parcial ? " parcial" : " total") : ""}</span>${l.status === "Aprovado" && l.dataAprovacao ? `<br><small>${fmtData(l.dataAprovacao)}</small>` : ""}${estaAguardando(l) ? `<br><small style="color:#af1e24"><b>Aguardando cliente</b></small>` : ""}${estaAnalise(l) && !estaAguardando(l) ? `<br><small style="color:#af1e24"><b>Em análise interna</b></small>` : ""}</td></tr>`;
 }).join("")}
 </tbody></table>
 <div class="ft"><span>Perfurac Engenharia de Fundações - Fides, Honor, Labor</span><span>Relatório de ${esc(periodo)}</span></div>
@@ -1295,6 +1308,7 @@ export default function App() {
       temProjeto: !!f.temProjeto, temSondagem: !!f.temSondagem, revisao: !!f.revisao,
       dataAprovacao: f.status === "Aprovado" ? f.dataAprovacao : "",
       aguardandoCliente: !!f.aguardandoCliente && !f.precificacao,
+      analiseInterna: !!f.analiseInterna && !f.precificacao && !f.aguardandoCliente,
       quantidades: Object.fromEntries(f.servicos.map((sv) => {
         const q = f.quantidades?.[sv];
         if (!q) return null;
@@ -1312,10 +1326,10 @@ export default function App() {
       const gravar = async () => {
         if (f.id) {
           await updateDoc(doc(db, "levantamentos", f.id), { ...dados, editadoPor: nome, editadoEm: serverTimestamp() });
-          await registrarLog(user, "Editou", `Editou o levantamento #${dados.numero} - ${dados.cliente}`);
+          await registrarLog(user, "Editou", `Editou o levantamento #${dados.numero} - ${dados.cliente}`, { endereco: dados.endereco });
         } else {
           await addDoc(collection(db, "levantamentos"), { ...dados, criadoPor: nome, criadoEm: serverTimestamp(), editadoPor: "", editadoEm: null });
-          await registrarLog(user, "Criou", `Criou o levantamento #${dados.numero} - ${dados.cliente}`);
+          await registrarLog(user, "Criou", `Criou o levantamento #${dados.numero} - ${dados.cliente}`, { endereco: dados.endereco });
         }
       };
       const limite = new Promise((_, rej) => setTimeout(() => rej(new Error("Tempo esgotado. Verifique a conexão com a internet e tente novamente.")), 20000));
@@ -1334,7 +1348,7 @@ export default function App() {
   const confirmarExclusao = async () => {
     try {
       await deleteDoc(doc(db, "levantamentos", excluir.id));
-      await registrarLog(user, "Excluiu", `Excluiu o levantamento #${excluir.numero} - ${excluir.cliente}`);
+      await registrarLog(user, "Excluiu", `Excluiu o levantamento #${excluir.numero} - ${excluir.cliente}`, { endereco: excluir.endereco });
     } catch (e) { alert("Erro ao excluir: " + e.message); }
     setExcluir(null);
   };
