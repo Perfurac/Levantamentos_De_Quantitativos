@@ -66,6 +66,9 @@ const somaQtd = (itens, sv) => {
   itens.forEach((l) => { const n = normQ(l.quantidades?.[sv]); if (n) t[n.un] = (t[n.un] || 0) + Number(n.qtd); });
   return Object.entries(t).map(([u, v]) => `${fmtN(Math.round(v * 100) / 100)} ${u}`).join(" + ");
 };
+const parcialInfo = (l) =>
+  l.status === "Aprovado" && l.tipoAprovacao === "parcial" ? { lista: l.aprovados || [], ring: "ring-green-500" }
+    : l.status === "Proposta enviada" && l.tipoProposta === "parcial" ? { lista: l.propostaServicos || [], ring: "ring-teal-700" } : null;
 const estaAguardando = (l) => !!(l.aguardandoCliente && !(l.precificacao && l.precificadores?.length));
 const estaAnalise = (l) => !!(l.analiseInterna && !(l.precificacao && l.precificadores?.length));
 const temQuant = (l) => Object.values(l.quantidades || {}).some((q) => normQ(q));
@@ -75,10 +78,11 @@ const qDe = (quant, sv) => {
   if (SERVICO_TIPO[sv]) { if (q?.itens) return q; if (qtdValida(q)) return { itens: [{ d: "", m: String(q.qtd) }] }; return novoQ(sv); }
   return q || novoQ(sv);
 };
-const EXTRAS = { analiseInterna: false, aguardandoCliente: false, quantidades: {}, precificadores: [], solicitante: "", email: "", telefone: "", temProjeto: false, temSondagem: false, revisao: false, dataAprovacao: "" };
-const STATUS = ["Cotada", "Aprovado", "Reprovado"];
+const EXTRAS = { dataProposta: "", tipoProposta: "total", propostaServicos: [], analiseInterna: false, aguardandoCliente: false, quantidades: {}, precificadores: [], solicitante: "", email: "", telefone: "", temProjeto: false, temSondagem: false, revisao: false, dataAprovacao: "" };
+const STATUS = ["Cotada", "Proposta enviada", "Aprovado", "Reprovado"];
 const STATUS_SEL = {
   Cotada: "border-amber-500 bg-amber-400 text-[#111111]",
+  "Proposta enviada": "border-teal-800 bg-teal-700 text-white",
   Aprovado: "border-green-700 bg-green-600 text-white",
   Reprovado: "border-[#af1e24] bg-[#af1e24] text-white",
 };
@@ -496,7 +500,7 @@ function FormLevantamento({ inicial, clientes, perfis, proximo, onClose, onSave 
       const q = { ...p.quantidades };
       if (novos.includes(s)) q[s] = q[s] || novoQ(s);
       else delete q[s];
-      return { ...p, servicos: novos, aprovados: p.aprovados.filter((a) => novos.includes(a)), quantidades: q };
+      return { ...p, servicos: novos, aprovados: p.aprovados.filter((a) => novos.includes(a)), propostaServicos: (p.propostaServicos || []).filter((a) => novos.includes(a)), quantidades: q };
     });
   };
   const upd = (sv, fn) => setF((p) => ({ ...p, quantidades: { ...p.quantidades, [sv]: fn(qDe(p.quantidades, sv)) } }));
@@ -510,6 +514,8 @@ function FormLevantamento({ inicial, clientes, perfis, proximo, onClose, onSave 
     if (!f.servicos.length) return setErro("Selecione ao menos um serviço.");
     if (f.precificacao && !f.precificadores.length) return setErro("Informe para quem foi enviada a precificação (Angela e/ou Alberto).");
     if (f.status === "Reprovado" && !f.motivoReprovacao.trim()) return setErro("Informe o motivo da reprovação.");
+    if (f.status === "Proposta enviada" && f.tipoProposta === "parcial" && !(f.propostaServicos || []).length)
+      return setErro("Marque os serviços incluídos na proposta parcial.");
     if (f.status === "Aprovado" && f.tipoAprovacao === "parcial" && !f.aprovados.length)
       return setErro("Marque os serviços aprovados na aprovação parcial.");
     onSave(f);
@@ -641,11 +647,35 @@ function FormLevantamento({ inicial, clientes, perfis, proximo, onClose, onSave 
           <p className="mb-2 text-sm font-medium">Status</p>
           <div className="flex flex-wrap gap-2">
             {STATUS.map((s) => (
-              <button type="button" key={s} onClick={() => setF((p) => ({ ...p, status: s, dataAprovacao: s === "Aprovado" && !p.dataAprovacao ? hoje() : p.dataAprovacao }))}
+              <button type="button" key={s} onClick={() => setF((p) => ({ ...p, status: s, dataAprovacao: s === "Aprovado" && !p.dataAprovacao ? hoje() : p.dataAprovacao, dataProposta: s === "Proposta enviada" && !p.dataProposta ? hoje() : p.dataProposta }))}
                 className={`rounded-xl border px-5 py-2.5 text-sm font-semibold shadow-sm transition hover:-translate-y-0.5 ${f.status === s ? STATUS_SEL[s] + " shadow-lg" : "border-gray-200 bg-white hover:bg-gray-100"}`}>{s}</button>
             ))}
           </div>
         </div>
+
+        {f.status === "Proposta enviada" && (
+          <div className="space-y-3 rounded-xl border border-gray-200 bg-[#f8f9fa] p-3.5">
+            <div className="max-w-xs"><Campo label="Data de envio da proposta">
+              <input type="date" className={inputCls} value={f.dataProposta} onChange={(e) => set("dataProposta", e.target.value)} required /></Campo></div>
+            <div className="flex flex-wrap gap-4 text-sm">
+              {[["total", "Proposta total (todos os serviços)"], ["parcial", "Proposta parcial"]].map(([v, lab]) => (
+                <label key={v} className="flex cursor-pointer items-center gap-2">
+                  <input type="radio" className="accent-[#af1e24]" checked={f.tipoProposta === v} onChange={() => set("tipoProposta", v)} />{lab}
+                </label>
+              ))}
+            </div>
+            {f.tipoProposta === "parcial" && (
+              <div className="grid gap-2 sm:grid-cols-2">
+                {f.servicos.map((sv) => (
+                  <label key={sv} className="flex cursor-pointer items-center gap-2 text-sm">
+                    <input type="checkbox" className="h-4 w-4 accent-[#af1e24]" checked={(f.propostaServicos || []).includes(sv)} onChange={() => toggle("propostaServicos", sv)} />{sv}
+                  </label>
+                ))}
+                {!f.servicos.length && <p className="text-sm text-gray-500">Selecione os serviços acima primeiro.</p>}
+              </div>
+            )}
+          </div>
+        )}
 
         {f.status === "Aprovado" && (
           <div className="space-y-3 rounded-xl border border-gray-200 bg-[#f8f9fa] p-3.5">
@@ -833,7 +863,7 @@ function ModalVisualizar({ l, onClose }) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-2xl font-extrabold text-[#111111]">{l.cliente}</h3>
           <span className={`rounded-full border px-3 py-1 text-sm font-semibold shadow ${STATUS_SEL[l.status]}`}>
-            {l.status}{l.status === "Aprovado" && (parcial ? " parcial" : " total")}
+            {l.status}{l.status === "Aprovado" && (parcial ? " parcial" : " total")}{l.status === "Proposta enviada" && l.tipoProposta === "parcial" && " parcial"}
           </span>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -854,6 +884,7 @@ function ModalVisualizar({ l, onClose }) {
           {l.revisao && <span className="inline-flex items-center gap-1 rounded-lg bg-[#111111] px-2 py-1 text-xs font-semibold text-white"><RefreshCw size={12} />Revisão</span>}
         </div>
         {l.status === "Aprovado" && l.dataAprovacao && <Linha icon={CheckCircle2} label="Data de aprovação da proposta">{fmtData(l.dataAprovacao)}</Linha>}
+        {l.dataProposta && <Linha icon={Send} label="Data de envio da proposta">{fmtData(l.dataProposta)}</Linha>}
         {aguard || analise ? null : l.precificacao ? (
           <p className="flex items-center gap-2 rounded-xl bg-yellow-300 px-3 py-2 text-sm font-bold text-[#af1e24] ring-2 ring-yellow-400">
             <Send size={15} />Enviada p/ precificação{l.precificadores?.length ? ": " + l.precificadores.join(" e ") : ""}{l.dataPrecificacao ? " em " + fmtData(l.dataPrecificacao) : ""}
@@ -871,9 +902,10 @@ function ModalVisualizar({ l, onClose }) {
           <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">Serviços</p>
           <div className="flex flex-wrap gap-2">
             {l.servicos.map((sv) => {
-              const aprov = parcial && l.aprovados?.includes(sv);
+              const pi = parcialInfo(l);
+              const aprov = !!pi && pi.lista.includes(sv);
               return (
-                <span key={sv} style={{ backgroundColor: corServico(sv), opacity: parcial && !aprov ? 0.45 : 1 }} className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-sm font-semibold text-white shadow-sm ${aprov ? "ring-2 ring-green-500 ring-offset-1" : ""}`}>
+                <span key={sv} style={{ backgroundColor: corServico(sv), opacity: pi && !aprov ? 0.45 : 1 }} className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-sm font-semibold text-white shadow-sm ${aprov ? "ring-2 ring-offset-1 " + pi.ring : ""}`}>
                   {aprov && <Check size={13} />}{sv}{qtdTxt(l.quantidades?.[sv]) && <b className="ml-1 rounded-full bg-white/25 px-2 text-xs font-bold">{qtdTxt(l.quantidades?.[sv])}</b>}
                 </span>
               );
@@ -957,6 +989,7 @@ function Card({ l, onView, onQuant, onEdit, onDelete }) {
   const parcial = l.status === "Aprovado" && l.tipoAprovacao === "parcial";
   const [badgeCls, Icon] = {
     Cotada: ["bg-amber-400 text-[#111111]", Clock, "from-amber-300 to-amber-500"],
+    "Proposta enviada": ["bg-teal-700 text-white", Send, ""],
     Aprovado: ["bg-green-600 text-white", CheckCircle2, "from-green-500 to-green-700"],
     Reprovado: ["bg-[#af1e24] text-white", XCircle, "from-[#d62d34] to-[#af1e24]"],
   }[l.status];
@@ -995,7 +1028,7 @@ function Card({ l, onView, onQuant, onEdit, onDelete }) {
         </div>
         <div className="flex max-w-[62%] shrink-0 flex-wrap items-center justify-end gap-1.5">
           <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold shadow-md ${badgeCls}`}>
-          <Icon size={12} />{l.status}{l.status === "Aprovado" && (parcial ? " parcial" : " total")}
+          <Icon size={12} />{l.status}{l.status === "Aprovado" && (parcial ? " parcial" : " total")}{l.status === "Proposta enviada" && l.tipoProposta === "parcial" && " parcial"}
         </span>
           {temQuant(l) && (
             <button onClick={() => onQuant(l)} title="Ver quantitativos" className="inline-flex items-center gap-1 rounded-full bg-gradient-to-b from-[#2a2a2a] to-[#111111] px-2.5 py-0.5 text-[11px] font-bold text-white shadow-[0_6px_14px_-4px_rgba(175,30,36,.8)] ring-2 ring-[#af1e24] transition hover:-translate-y-0.5 hover:from-[#af1e24] hover:to-[#8f181d]"><Ruler size={12} className="text-[#ff6b72]" />Quantitativos</button>
@@ -1009,6 +1042,9 @@ function Card({ l, onView, onQuant, onEdit, onDelete }) {
           Pedido {fmtData(l.dataPedido)} · Levantamento {fmtData(l.dataLevantamento)}</p>
         {l.status === "Aprovado" && l.dataAprovacao && (
           <p className="flex gap-2 font-semibold text-green-700"><CheckCircle2 size={13} className="mt-0.5 shrink-0" />Proposta aprovada em {fmtData(l.dataAprovacao)}</p>
+        )}
+        {l.status === "Proposta enviada" && l.dataProposta && (
+          <p className="flex gap-2 font-semibold text-teal-700"><Send size={13} className="mt-0.5 shrink-0" />Proposta enviada em {fmtData(l.dataProposta)}</p>
         )}
         {(l.solicitante || l.telefone || l.email) && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 rounded-lg bg-[#f8f9fa] px-2 py-1 text-[11px] ring-1 ring-black/5">
@@ -1040,9 +1076,10 @@ function Card({ l, onView, onQuant, onEdit, onDelete }) {
 
       <div style={{ transform: "translateZ(20px)" }} className="mt-2 flex flex-wrap gap-1">
         {l.servicos.map((s) => {
-          const aprov = parcial && l.aprovados?.includes(s);
+          const pi = parcialInfo(l);
+          const aprov = !!pi && pi.lista.includes(s);
           return (
-            <span key={s} style={{ backgroundColor: corServico(s), opacity: parcial && !aprov ? 0.45 : 1 }} className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold text-white shadow-sm ${aprov ? "ring-2 ring-green-500 ring-offset-1" : ""}`}>
+            <span key={s} style={{ backgroundColor: corServico(s), opacity: pi && !aprov ? 0.45 : 1 }} className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold text-white shadow-sm ${aprov ? "ring-2 ring-offset-1 " + pi.ring : ""}`}>
               {aprov && <Check size={12} />}{s}{qtdTxt(l.quantidades?.[s]) && <b className="ml-0.5 rounded-full bg-white/25 px-1.5 text-[10px] font-bold">{qtdTxt(l.quantidades?.[s])}</b>}
             </span>
           );
@@ -1077,7 +1114,8 @@ function gerarRelatorio({ mes, itens, usuario }) {
   const total = itens.length;
   const aprov = itens.filter((l) => l.status === "Aprovado").length;
   const reprov = itens.filter((l) => l.status === "Reprovado").length;
-  const analise = total - aprov - reprov;
+  const analise = itens.filter((l) => l.status === "Cotada").length;
+  const propostas = itens.filter((l) => l.status === "Proposta enviada").length;
   const precif = itens.filter((l) => l.precificacao && !estaAguardando(l)).length;
   const taxa = aprov + reprov ? Math.round((aprov / (aprov + reprov)) * 100) : 0;
 
@@ -1090,7 +1128,7 @@ function gerarRelatorio({ mes, itens, usuario }) {
   const rank = Object.entries(stats).sort((a, b) => b[1].cot - a[1].cot || a[0].localeCompare(b[0]));
   const max = rank[0]?.[1].cot || 1;
 
-  const cor = { Cotada: "background:#facc15;color:#111", Aprovado: "background:#15803d;color:#fff", Reprovado: "background:#af1e24;color:#fff" };
+  const cor = { "Proposta enviada": "background:#0f766e;color:#fff", Cotada: "background:#facc15;color:#111", Aprovado: "background:#15803d;color:#fff", Reprovado: "background:#af1e24;color:#fff" };
   const ordenados = [...itens].sort((a, b) => String(a.numero).localeCompare(String(b.numero), "pt-BR", { numeric: true }));
 
   const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Relatorio-Perfurac-${ano}-${m}</title>
@@ -1105,7 +1143,7 @@ body{font-family:Arial,Helvetica,sans-serif;color:#111;font-size:11px;margin:0}
 .top .p{margin-top:4px;font-size:15px;font-weight:700;color:#af1e24}
 .top .g{margin-top:3px;font-size:10px;color:#6b7280}
 h2{font-size:13px;margin:20px 0 8px;padding-left:8px;border-left:4px solid #af1e24;text-transform:uppercase;letter-spacing:.5px}
-.kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-top:14px}
+.kpis{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin-top:14px}
 .k{border:1px solid #e5e7eb;border-top:4px solid #af1e24;border-radius:6px;padding:8px 10px;background:#f8f9fa}
 .k b{display:block;font-size:22px;line-height:1.1}
 .k span{font-size:9.5px;color:#4b5563}
@@ -1130,6 +1168,7 @@ tbody tr:nth-child(even){background:#f8f9fa}
  <div class="k"><b style="color:#15803d">${aprov}</b><span>Aprovados</span></div>
  <div class="k"><b style="color:#af1e24">${reprov}</b><span>Reprovados</span></div>
  <div class="k"><b style="color:#a16207">${analise}</b><span>Cotadas</span></div>
+ <div class="k"><b>${propostas}</b><span>Propostas enviadas</span></div>
  <div class="k"><b>${precif}</b><span>Enviados p/ precificação</span></div>
 </div>
 <p style="margin:8px 0 0;color:#4b5563">Taxa de aprovação (aprovados entre os já decididos): <b>${taxa}%</b></p>
@@ -1196,6 +1235,68 @@ function SalvandoOverlay({ estado }) {
   );
 }
 
+/* ───────────── Animação: hélice contínua + cravação de perfil metálico ───────────── */
+function AnimacaoFundacao() {
+  return (
+    <svg viewBox="0 0 150 96" className="fnd pointer-events-none absolute right-2 top-2 h-16 w-[100px] xl:h-24 xl:w-[150px] 2xl:top-1 2xl:h-28 2xl:w-[175px]" role="img" aria-label="Hélice contínua perfurando e martelo cravando um perfil metálico">
+      <style>{`
+        .fnd .descer{animation:fnd-desce 4s ease-in-out infinite alternate}
+        .fnd .girar{animation:fnd-gira .6s linear infinite}
+        .fnd .afund{animation:fnd-afunda 6s linear infinite}
+        .fnd .mart{animation:fnd-mart 1.2s ease-in infinite}
+        .fnd .fag{transform-origin:113px 32px;animation:fnd-fag 1.2s linear infinite}
+        .fnd .pou{animation:fnd-pou 1.4s ease-out infinite;opacity:0}
+        @keyframes fnd-desce{from{transform:translateY(0)}to{transform:translateY(18px)}}
+        @keyframes fnd-gira{from{transform:translateY(0)}to{transform:translateY(8px)}}
+        @keyframes fnd-afunda{0%,15%{transform:translateY(0)}16%,35%{transform:translateY(2px)}36%,55%{transform:translateY(4px)}56%,75%{transform:translateY(6px)}76%,95%{transform:translateY(8px)}96%,100%{transform:translateY(10px)}}
+        @keyframes fnd-mart{0%{transform:translateY(-18px)}60%{transform:translateY(-18px)}78%{transform:translateY(0)}84%{transform:translateY(-3px)}100%{transform:translateY(-18px)}}
+        @keyframes fnd-fag{0%,74%{opacity:0;transform:scale(.4)}78%{opacity:1;transform:scale(1.2)}92%,100%{opacity:0;transform:scale(1.7)}}
+        @keyframes fnd-pou{0%{opacity:0;transform:translate(0,0)}20%{opacity:.85}100%{opacity:0;transform:translate(var(--dx),-14px)}}
+        @media (prefers-reduced-motion: reduce){.fnd *{animation:none!important}}
+      `}</style>
+      <defs>
+        <clipPath id="fnd-clip"><rect x="28" y="18" width="26" height="66" /></clipPath>
+        <clipPath id="fnd-solo"><rect x="0" y="0" width="150" height="70" /></clipPath>
+      </defs>
+      <g clipPath="url(#fnd-solo)">
+      {/* torre da perfuratriz */}
+      <rect x="12" y="4" width="4" height="68" rx="1" fill="#6b7280" />
+      <rect x="10" y="2" width="8" height="3" rx="1" fill="#9ca3af" />
+      {/* hélice contínua */}
+      <g className="descer">
+        <rect x="16" y="6" width="18" height="3" fill="#6b7280" />
+        <rect x="33" y="3" width="16" height="9" rx="2" fill="#af1e24" />
+        <rect x="39" y="12" width="4" height="76" fill="#e5e7eb" />
+        <g clipPath="url(#fnd-clip)">
+          <g className="girar">
+            {Array.from({ length: 11 }, (_, i) => <path key={i} d={`M31 ${10 + i * 8} L51 ${15 + i * 8}`} stroke="#af1e24" strokeWidth="3" strokeLinecap="round" />)}
+          </g>
+        </g>
+      </g>
+      {/* perfil metálico + martelo */}
+      <rect x="112.5" y="0" width="1" height="70" fill="#4b5563" />
+      <g className="afund">
+        <rect x="108" y="35" width="10" height="50" fill="#9ca3af" />
+        <rect x="110.5" y="35" width="5" height="50" fill="#6b7280" />
+        <rect x="106" y="32" width="14" height="3" fill="#e5e7eb" />
+        <g className="mart">
+          <rect x="102" y="21" width="22" height="11" rx="2" fill="#af1e24" />
+          <rect x="102" y="21" width="22" height="3" rx="1.5" fill="#d62d34" />
+        </g>
+      </g>
+      <g className="fag" stroke="#facc15" strokeWidth="1.5" strokeLinecap="round">
+        <path d="M113 32 L113 26" /><path d="M113 32 L106 28" /><path d="M113 32 L120 28" />
+      </g>
+      </g>
+      {/* solo */}
+      <rect x="0" y="70" width="150" height="26" fill="#af1e24" opacity=".07" />
+      <rect x="0" y="70" width="150" height="2" fill="#6b7280" />
+      {/* poeira da perfuração */}
+      {[[-9, 0], [8, 0.45], [-4, 0.9]].map(([dx, d], i) => <circle key={i} className="pou" cx="41" cy="68" r="2" fill="#9ca3af" style={{ "--dx": `${dx}px`, animationDelay: `${d}s` }} />)}
+    </svg>
+  );
+}
+
 /* ───────────── App principal ───────────── */
 export default function App() {
   // Neutraliza o CSS padrão do template Vite (#root com largura fixa, texto centralizado)
@@ -1213,6 +1314,8 @@ export default function App() {
   const [levs, setLevs] = useState([]);
   const [mes, setMes] = useState(mesAtual());
   const [busca, setBusca] = useState("");
+  const [buscaTodos, setBuscaTodos] = useState(false);
+  const [filtroStatus, setFiltroStatus] = useState("todos");
   const [form, setForm] = useState(null); // null | "novo" | objeto
   const [excluir, setExcluir] = useState(null);
   const [ver, setVer] = useState(null);
@@ -1285,8 +1388,9 @@ export default function App() {
   const doMes = useMemo(() => levs.filter((l) => mesDe(l) === mes), [levs, mes]);
   const lista = useMemo(() => {
     const q = busca.trim().toLowerCase();
-    return doMes.filter((l) => !q || [l.numero, l.cliente, l.endereco, l.solicitante].some((v) => String(v).toLowerCase().includes(q)));
-  }, [doMes, busca]);
+    const okStatus = (l) => filtroStatus === "todos" || (filtroStatus === "prop+aprov" ? l.status === "Proposta enviada" || l.status === "Aprovado" : l.status === filtroStatus);
+    return (buscaTodos ? levs : doMes).filter((l) => okStatus(l) && (!q || [l.numero, l.cliente, l.endereco, l.solicitante].some((v) => String(v).toLowerCase().includes(q))));
+  }, [doMes, levs, busca, buscaTodos, filtroStatus]);
 
   const ranking = useMemo(() => {
     const c = {};
@@ -1295,7 +1399,8 @@ export default function App() {
   }, [doMes]);
   const aprov = doMes.filter((l) => l.status === "Aprovado").length;
   const reprov = doMes.filter((l) => l.status === "Reprovado").length;
-  const analise = doMes.length - aprov - reprov;
+  const analise = doMes.filter((l) => l.status === "Cotada").length;
+  const propostas = doMes.filter((l) => l.status === "Proposta enviada").length;
 
   const salvar = async (f) => {
     if (salvando) return;
@@ -1307,6 +1412,8 @@ export default function App() {
       solicitante: f.solicitante.trim(), email: f.email.trim(), telefone: f.telefone.trim(),
       temProjeto: !!f.temProjeto, temSondagem: !!f.temSondagem, revisao: !!f.revisao,
       dataAprovacao: f.status === "Aprovado" ? f.dataAprovacao : "",
+      dataProposta: f.dataProposta || "", tipoProposta: f.tipoProposta || "total",
+      propostaServicos: f.tipoProposta === "parcial" ? (f.propostaServicos || []) : f.servicos,
       aguardandoCliente: !!f.aguardandoCliente && !f.precificacao,
       analiseInterna: !!f.analiseInterna && !f.precificacao && !f.aguardandoCliente,
       quantidades: Object.fromEntries(f.servicos.map((sv) => {
@@ -1382,19 +1489,30 @@ export default function App() {
 
         <div className="flex flex-wrap items-end gap-3">
           <Campo label="Mês">
-            <select className={inputCls + " min-w-[160px] bg-white"} value={mes.slice(5, 7)} onChange={(e) => setMes(mes.slice(0, 4) + "-" + e.target.value)}>
+            <select disabled={buscaTodos} className={inputCls + " min-w-[160px] bg-white disabled:opacity-50"} value={mes.slice(5, 7)} onChange={(e) => setMes(mes.slice(0, 4) + "-" + e.target.value)}>
               {MESES.map((n, i) => { const v = String(i + 1).padStart(2, "0"); return <option key={v} value={v}>{n}</option>; })}
             </select>
           </Campo>
           <Campo label="Ano">
-            <select className={inputCls + " min-w-[110px] bg-white"} value={mes.slice(0, 4)} onChange={(e) => setMes(e.target.value + "-" + mes.slice(5, 7))}>
+            <select disabled={buscaTodos} className={inputCls + " min-w-[110px] bg-white disabled:opacity-50"} value={mes.slice(0, 4)} onChange={(e) => setMes(e.target.value + "-" + mes.slice(5, 7))}>
               {anos.map((a) => <option key={a} value={a}>{a}</option>)}
+            </select>
+          </Campo>
+          <Campo label="Status">
+            <select className={inputCls + " min-w-[170px] bg-white"} value={filtroStatus} onChange={(e) => setFiltroStatus(e.target.value)}>
+              <option value="todos">Todos os status</option>
+              <option value="prop+aprov">Proposta enviada + Aprovado</option>
+              <option value="Proposta enviada">Proposta enviada</option>
+              <option value="Aprovado">Aprovado</option>
+              <option value="Cotada">Cotada</option>
+              <option value="Reprovado">Reprovado</option>
             </select>
           </Campo>
           <div className="relative min-w-[220px] flex-1">
             <Search size={16} className="absolute left-3.5 top-3.5 text-gray-400" />
             <input className={inputCls + " bg-white pl-10 shadow-sm"} placeholder="Buscar por número, cliente ou endereço" value={busca} onChange={(e) => setBusca(e.target.value)} />
           </div>
+          <Toggle checked={buscaTodos} onChange={setBuscaTodos}>Busca todos</Toggle>
           <button className={btnGhost + " disabled:cursor-not-allowed disabled:opacity-50"} disabled={!doMes.length} onClick={() => { registrarLog(user, "Relatório", `Gerou o relatório de ${MESES[Number(mes.slice(5, 7)) - 1]} de ${mes.slice(0, 4)} (${doMes.length} ${doMes.length === 1 ? "levantamento" : "levantamentos"})`).catch(() => {}); gerarRelatorio({ mes, itens: doMes, usuario: user }); }} title="Gerar relatório do mês em PDF"><FileDown size={16} />Relatório PDF</button>
           <button className={btnPrimary} onClick={() => setForm("novo")}><Plus size={16} />Novo levantamento / obra</button>
         </div>
@@ -1402,12 +1520,14 @@ export default function App() {
         <section className={`grid gap-4 lg:grid-cols-3 ${carregando ? "animate-pulse" : ""}`}>
           <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#111111] to-[#2a2a2a] p-4 text-white shadow-[0_20px_40px_-18px_rgba(17,17,17,.7)]">
             <div className="absolute -right-10 -top-10 h-40 w-40 rounded-full bg-[#af1e24]/50 blur-3xl" />
+            <AnimacaoFundacao />
             <p className="relative flex items-center gap-2 text-sm text-gray-300"><FileText size={16} />Levantamentos em {MESES[Number(mes.slice(5, 7)) - 1]}/{mes.slice(0, 4)}</p>
             <p className="relative text-4xl font-extrabold leading-none text-white">{carregando ? "–" : doMes.length}</p>
-            <div className="relative mt-2 flex flex-wrap gap-2 text-xs font-semibold">
-              <span className="rounded-full bg-green-600 px-3 py-1 text-white shadow-lg shadow-green-600/30">{aprov} aprovados</span>
-              <span className="rounded-full bg-[#af1e24] px-3 py-1 text-white shadow-lg shadow-[#af1e24]/30">{reprov} reprovados</span>
-              <span className="rounded-full bg-amber-400 px-3 py-1 text-[#111111]">{analise} cotadas</span>
+            <div className="relative mt-2 flex flex-wrap gap-1.5 whitespace-nowrap text-[11px] font-semibold leading-4 xl:flex-nowrap">
+              <span className="rounded-full bg-green-600 px-2 py-1 text-white shadow-lg shadow-green-600/30">{aprov} aprovados</span>
+              <span className="rounded-full bg-[#af1e24] px-2 py-1 text-white shadow-lg shadow-[#af1e24]/30">{reprov} reprovados</span>
+              <span className="rounded-full bg-amber-400 px-2 py-1 text-[#111111]">{analise} cotadas</span>
+              <span className="rounded-full bg-teal-700 px-2 py-1 text-white">{propostas} propostas</span>
             </div>
           </div>
           <div className="rounded-3xl border border-white bg-gradient-to-b from-white to-[#f4f5f7] p-4 shadow-[0_20px_40px_-20px_rgba(17,17,17,.35)] ring-1 ring-black/5">
@@ -1437,6 +1557,7 @@ export default function App() {
         </section>
 
         <div className="cards-scroll -mx-2 px-2 pb-6 pt-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
+        {(buscaTodos || filtroStatus !== "todos") && !carregando && <p className="mb-3 text-xs font-semibold text-gray-500">{buscaTodos ? "Todos os meses e anos" : "Mês selecionado"}{filtroStatus !== "todos" ? ` · Status: ${filtroStatus === "prop+aprov" ? "Proposta enviada + Aprovado" : filtroStatus}` : ""}: {lista.length} {lista.length === 1 ? "resultado" : "resultados"}.</p>}
         {carregando ? (
           <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 min-[2000px]:grid-cols-5" aria-busy="true" aria-label="Carregando levantamentos">
             {Array.from({ length: 8 }, (_, i) => <CardSkeleton key={i} />)}
