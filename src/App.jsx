@@ -512,7 +512,7 @@ function FormLevantamento({ inicial, clientes, perfis, proximo, onClose, onSave 
   const salvar = (e) => {
     e.preventDefault();
     if (!f.servicos.length) return setErro("Selecione ao menos um serviço.");
-    if (f.precificacao && !f.precificadores.length) return setErro("Informe para quem foi enviada a precificação (Angela e/ou Alberto).");
+    if (f.precificacao && !f.precificadores.length) return setErro("Informe aos cuidados de quem foi enviada (Angela e/ou Alberto).");
     if (f.status === "Reprovado" && !f.motivoReprovacao.trim()) return setErro("Informe o motivo da reprovação.");
     if (f.status === "Proposta enviada" && f.tipoProposta === "parcial" && !(f.propostaServicos || []).length)
       return setErro("Marque os serviços incluídos na proposta parcial.");
@@ -551,12 +551,12 @@ function FormLevantamento({ inicial, clientes, perfis, proximo, onClose, onSave 
         <div className="rounded-xl border border-gray-200 bg-[#f8f9fa] p-3.5">
           <label className="flex cursor-pointer items-center gap-3 text-sm font-medium">
             <input type="checkbox" className="h-4 w-4 accent-[#af1e24]" checked={f.precificacao} onChange={(e) => { const v = e.target.checked; setF((p) => ({ ...p, precificacao: v, aguardandoCliente: v ? false : p.aguardandoCliente, analiseInterna: v ? false : p.analiseInterna })); }} />
-            Enviada para precificação
+            Enviada aos cuidados de
           </label>
           {f.precificacao && (
             <div className="mt-3 space-y-3">
               <div>
-                <p className="mb-2 text-sm font-medium">Enviada para</p>
+                <p className="mb-2 text-sm font-medium">Aos cuidados de</p>
                 <div className="flex flex-wrap gap-2">
                   {PRECIFICADORES.map((n) => {
                     const on = f.precificadores.includes(n);
@@ -576,10 +576,10 @@ function FormLevantamento({ inicial, clientes, perfis, proximo, onClose, onSave 
         </div>
 
         <Toggle checked={!!f.aguardandoCliente} onChange={(v) => setF((p) => ({ ...p, aguardandoCliente: v, analiseInterna: v ? false : p.analiseInterna, precificacao: v ? false : p.precificacao, precificadores: v ? [] : p.precificadores, dataPrecificacao: v ? "" : p.dataPrecificacao }))}>
-          <AlertTriangle size={14} />Aguardando informações do cliente (não enviada para precificação)
+          <AlertTriangle size={14} />Aguardando informações do cliente (não enviada aos cuidados de ninguém)
         </Toggle>
         <Toggle checked={!!f.analiseInterna} onChange={(v) => setF((p) => ({ ...p, analiseInterna: v, aguardandoCliente: v ? false : p.aguardandoCliente, precificacao: v ? false : p.precificacao, precificadores: v ? [] : p.precificadores, dataPrecificacao: v ? "" : p.dataPrecificacao }))}>
-          <AlertTriangle size={14} />Em análise mais criteriosa internamente (não enviada para precificação)
+          <AlertTriangle size={14} />Em análise mais criteriosa internamente (não enviada aos cuidados de ninguém)
         </Toggle>
 
         <div>
@@ -886,11 +886,13 @@ function ModalVisualizar({ l, onClose }) {
         {l.status === "Aprovado" && l.dataAprovacao && <Linha icon={CheckCircle2} label="Data de aprovação da proposta">{fmtData(l.dataAprovacao)}</Linha>}
         {l.dataProposta && <Linha icon={Send} label="Data de envio da proposta">{fmtData(l.dataProposta)}</Linha>}
         {aguard || analise ? null : l.precificacao ? (
-          <p className="flex items-center gap-2 rounded-xl bg-yellow-300 px-3 py-2 text-sm font-bold text-[#af1e24] ring-2 ring-yellow-400">
-            <Send size={15} />Enviada p/ precificação{l.precificadores?.length ? ": " + l.precificadores.join(" e ") : ""}{l.dataPrecificacao ? " em " + fmtData(l.dataPrecificacao) : ""}
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl bg-yellow-300 px-3 py-2 text-sm font-bold text-[#af1e24] ring-2 ring-yellow-400">
+            <Send size={15} />Enviada aos cuidados de
+            {(l.precificadores || []).map((n) => <span key={n} className="rounded-md bg-white/70 px-1.5 text-xs font-extrabold text-[#af1e24]">{n}</span>)}
+            {l.dataPrecificacao ? <span className="font-semibold">em {fmtData(l.dataPrecificacao)}</span> : null}
           </p>
         ) : (
-          <p className="flex items-center gap-2 text-sm text-gray-500"><Send size={15} />Não enviada p/ precificação</p>
+          <p className="flex items-center gap-2 text-sm text-gray-500"><Send size={15} />Não enviada aos cuidados de ninguém</p>
         )}
         {aguard && (
           <p className="flex items-center gap-2 rounded-lg bg-[#ffffff] px-3 py-2 text-sm font-bold text-[#af1e24] ring-2 ring-[#111111]"><AlertTriangle size={15} className="shrink-0" />Não finalizada, aguardando informações do cliente.</p>
@@ -1058,13 +1060,15 @@ function Card({ l, onView, onQuant, onEdit, onDelete }) {
           <Pill ok={l.temSondagem} sim="Sondagem recebida" nao="Aguardando sondagem" />
         </div>
         {aguard || analise ? null : l.precificacao ? (
-          <p className="flex items-center gap-2 rounded-lg bg-yellow-300 px-2.5 py-1 font-bold text-[#af1e24] shadow-[0_6px_16px_-6px_rgba(175,30,36,.55)] ring-2 ring-yellow-400">
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-yellow-300 px-2.5 py-1 font-bold text-[#af1e24] shadow-[0_6px_16px_-6px_rgba(175,30,36,.55)] ring-2 ring-yellow-400">
             <span className="relative flex h-2.5 w-2.5 shrink-0"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#af1e24] opacity-75" /><span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-[#af1e24]" /></span>
             <Send size={13} className="shrink-0" />
-            Enviada p/ precificação{l.precificadores?.length ? ": " + l.precificadores.join(" e ") : ""}{l.dataPrecificacao ? " em " + fmtData(l.dataPrecificacao) : ""}
+            Enviada aos cuidados de
+            {(l.precificadores || []).map((n) => <span key={n} className="rounded-md bg-white/70 px-1.5 text-xs font-extrabold text-[#af1e24]">{n}</span>)}
+            {l.dataPrecificacao ? <span className="font-semibold">em {fmtData(l.dataPrecificacao)}</span> : null}
           </p>
         ) : (
-          <p className="flex gap-2"><Send size={13} className="mt-0.5 shrink-0 text-gray-400" />Não enviada p/ precificação</p>
+          <p className="flex gap-2"><Send size={13} className="mt-0.5 shrink-0 text-gray-400" />Não enviada aos cuidados de ninguém</p>
         )}
         {aguard && (
           <p className="flex items-center gap-2 rounded-lg bg-[#ffffff] px-2.5 py-1 font-bold text-[#af1e24] shadow-sm ring-2 ring-[#111111]"><AlertTriangle size={13} className="shrink-0" />Não finalizada, aguardando informações do cliente.</p>
@@ -1169,7 +1173,7 @@ tbody tr:nth-child(even){background:#f8f9fa}
  <div class="k"><b style="color:#af1e24">${reprov}</b><span>Reprovados</span></div>
  <div class="k"><b style="color:#a16207">${analise}</b><span>Cotadas</span></div>
  <div class="k"><b>${propostas}</b><span>Propostas enviadas</span></div>
- <div class="k"><b>${precif}</b><span>Enviados p/ precificação</span></div>
+ <div class="k"><b>${precif}</b><span>Enviadas aos cuidados de</span></div>
 </div>
 <p style="margin:8px 0 0;color:#4b5563">Taxa de aprovação (aprovados entre os já decididos): <b>${taxa}%</b></p>
 
