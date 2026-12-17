@@ -70,6 +70,7 @@ const parcialInfo = (l) =>
   l.status === "Aprovado" && l.tipoAprovacao === "parcial" ? { lista: l.aprovados || [], ring: "ring-green-500" }
     : l.status === "Proposta enviada" && l.tipoProposta === "parcial" ? { lista: l.propostaServicos || [], ring: "ring-teal-700" } : null;
 const estaAguardando = (l) => !!(l.aguardandoCliente && !(l.precificacao && l.precificadores?.length));
+const statusEfetivo = (l) => (l.status === "Cotada" && estaAguardando(l) ? "Em andamento" : l.status);
 const estaAnalise = (l) => !!(l.analiseInterna && !(l.precificacao && l.precificadores?.length));
 const temQuant = (l) => Object.values(l.quantidades || {}).some((q) => normQ(q));
 const novoQ = (sv) => (SERVICO_TIPO[sv] ? { itens: [{ d: "", m: "" }] } : { qtd: "", un: SERVICO_UN[sv] || "un" });
@@ -82,6 +83,7 @@ const EXTRAS = { dataProposta: "", tipoProposta: "total", propostaServicos: [], 
 const STATUS = ["Cotada", "Proposta enviada", "Aprovado", "Reprovado"];
 const STATUS_SEL = {
   Cotada: "border-amber-500 bg-amber-400 text-[#111111]",
+  "Em andamento": "border-orange-700 bg-orange-600 text-white",
   "Proposta enviada": "border-teal-800 bg-teal-700 text-white",
   Aprovado: "border-green-700 bg-green-600 text-white",
   Reprovado: "border-[#af1e24] bg-[#af1e24] text-white",
@@ -646,10 +648,13 @@ function FormLevantamento({ inicial, clientes, perfis, proximo, onClose, onSave 
         <div>
           <p className="mb-2 text-sm font-medium">Status</p>
           <div className="flex flex-wrap gap-2">
-            {STATUS.map((s) => (
+            {STATUS.map((s) => {
+              const rot = s === "Cotada" && f.aguardandoCliente ? "Em andamento" : s;
+              return (
               <button type="button" key={s} onClick={() => setF((p) => ({ ...p, status: s, dataAprovacao: s === "Aprovado" && !p.dataAprovacao ? hoje() : p.dataAprovacao, dataProposta: s === "Proposta enviada" && !p.dataProposta ? hoje() : p.dataProposta }))}
-                className={`rounded-xl border px-5 py-2.5 text-sm font-semibold shadow-sm transition hover:-translate-y-0.5 ${f.status === s ? STATUS_SEL[s] + " shadow-lg" : "border-gray-200 bg-white hover:bg-gray-100"}`}>{s}</button>
-            ))}
+                className={`rounded-xl border px-5 py-2.5 text-sm font-semibold shadow-sm transition hover:-translate-y-0.5 ${f.status === s ? STATUS_SEL[rot] + " shadow-lg" : "border-gray-200 bg-white hover:bg-gray-100"}`}>{rot}</button>
+              );
+            })}
           </div>
         </div>
 
@@ -862,8 +867,8 @@ function ModalVisualizar({ l, onClose }) {
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-2xl font-extrabold text-[#111111]">{l.cliente}</h3>
-          <span className={`rounded-full border px-3 py-1 text-sm font-semibold shadow ${STATUS_SEL[l.status]}`}>
-            {l.status}{l.status === "Aprovado" && (parcial ? " parcial" : " total")}{l.status === "Proposta enviada" && l.tipoProposta === "parcial" && " parcial"}
+          <span className={`rounded-full border px-3 py-1 text-sm font-semibold shadow ${STATUS_SEL[statusEfetivo(l)]}`}>
+            {statusEfetivo(l)}{l.status === "Aprovado" && (parcial ? " parcial" : " total")}{l.status === "Proposta enviada" && l.tipoProposta === "parcial" && " parcial"}
           </span>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -989,12 +994,14 @@ function Card({ l, onView, onQuant, onEdit, onDelete }) {
   const analise = estaAnalise(l);
   const [t, setT] = useState({ x: 0, y: 0, on: false });
   const parcial = l.status === "Aprovado" && l.tipoAprovacao === "parcial";
+  const st = statusEfetivo(l);
   const [badgeCls, Icon] = {
     Cotada: ["bg-amber-400 text-[#111111]", Clock, "from-amber-300 to-amber-500"],
+    "Em andamento": ["bg-orange-600 text-white", Clock, ""],
     "Proposta enviada": ["bg-teal-700 text-white", Send, ""],
     Aprovado: ["bg-green-600 text-white", CheckCircle2, "from-green-500 to-green-700"],
     Reprovado: ["bg-[#af1e24] text-white", XCircle, "from-[#d62d34] to-[#af1e24]"],
-  }[l.status];
+  }[st];
 
   const mover = (e) => {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -1030,7 +1037,7 @@ function Card({ l, onView, onQuant, onEdit, onDelete }) {
         </div>
         <div className="flex max-w-[62%] shrink-0 flex-wrap items-center justify-end gap-1.5">
           <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold shadow-md ${badgeCls}`}>
-          <Icon size={12} />{l.status}{l.status === "Aprovado" && (parcial ? " parcial" : " total")}{l.status === "Proposta enviada" && l.tipoProposta === "parcial" && " parcial"}
+          <Icon size={12} />{st}{l.status === "Aprovado" && (parcial ? " parcial" : " total")}{l.status === "Proposta enviada" && l.tipoProposta === "parcial" && " parcial"}
         </span>
           {temQuant(l) && (
             <button onClick={() => onQuant(l)} title="Ver quantitativos" className="inline-flex items-center gap-1 rounded-full bg-gradient-to-b from-[#2a2a2a] to-[#111111] px-2.5 py-0.5 text-[11px] font-bold text-white shadow-[0_6px_14px_-4px_rgba(175,30,36,.8)] ring-2 ring-[#af1e24] transition hover:-translate-y-0.5 hover:from-[#af1e24] hover:to-[#8f181d]"><Ruler size={12} className="text-[#ff6b72]" />Quantitativos</button>
@@ -1118,7 +1125,8 @@ function gerarRelatorio({ mes, itens, usuario }) {
   const total = itens.length;
   const aprov = itens.filter((l) => l.status === "Aprovado").length;
   const reprov = itens.filter((l) => l.status === "Reprovado").length;
-  const analise = itens.filter((l) => l.status === "Cotada").length;
+  const analise = itens.filter((l) => statusEfetivo(l) === "Cotada").length;
+  const emAndamento = itens.filter((l) => statusEfetivo(l) === "Em andamento").length;
   const propostas = itens.filter((l) => l.status === "Proposta enviada").length;
   const precif = itens.filter((l) => l.precificacao && !estaAguardando(l)).length;
   const taxa = aprov + reprov ? Math.round((aprov / (aprov + reprov)) * 100) : 0;
@@ -1132,7 +1140,7 @@ function gerarRelatorio({ mes, itens, usuario }) {
   const rank = Object.entries(stats).sort((a, b) => b[1].cot - a[1].cot || a[0].localeCompare(b[0]));
   const max = rank[0]?.[1].cot || 1;
 
-  const cor = { "Proposta enviada": "background:#0f766e;color:#fff", Cotada: "background:#facc15;color:#111", Aprovado: "background:#15803d;color:#fff", Reprovado: "background:#af1e24;color:#fff" };
+  const cor = { "Em andamento": "background:#ea580c;color:#fff", "Proposta enviada": "background:#0f766e;color:#fff", Cotada: "background:#facc15;color:#111", Aprovado: "background:#15803d;color:#fff", Reprovado: "background:#af1e24;color:#fff" };
   const ordenados = [...itens].sort((a, b) => String(a.numero).localeCompare(String(b.numero), "pt-BR", { numeric: true }));
 
   const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Relatorio-Perfurac-${ano}-${m}</title>
@@ -1147,7 +1155,7 @@ body{font-family:Arial,Helvetica,sans-serif;color:#111;font-size:11px;margin:0}
 .top .p{margin-top:4px;font-size:15px;font-weight:700;color:#af1e24}
 .top .g{margin-top:3px;font-size:10px;color:#6b7280}
 h2{font-size:13px;margin:20px 0 8px;padding-left:8px;border-left:4px solid #af1e24;text-transform:uppercase;letter-spacing:.5px}
-.kpis{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin-top:14px}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:14px}
 .k{border:1px solid #e5e7eb;border-top:4px solid #af1e24;border-radius:6px;padding:8px 10px;background:#f8f9fa}
 .k b{display:block;font-size:22px;line-height:1.1}
 .k span{font-size:9.5px;color:#4b5563}
@@ -1173,6 +1181,7 @@ tbody tr:nth-child(even){background:#f8f9fa}
  <div class="k"><b style="color:#af1e24">${reprov}</b><span>Reprovados</span></div>
  <div class="k"><b style="color:#a16207">${analise}</b><span>Cotadas</span></div>
  <div class="k"><b>${propostas}</b><span>Propostas enviadas</span></div>
+ <div class="k"><b>${emAndamento}</b><span>Em andamento</span></div>
  <div class="k"><b>${precif}</b><span>Enviadas aos cuidados de</span></div>
 </div>
 <p style="margin:8px 0 0;color:#4b5563">Taxa de aprovação (aprovados entre os já decididos): <b>${taxa}%</b></p>
@@ -1187,7 +1196,7 @@ ${rank.map(([sv, st], i) => `<tr><td class="pos">${i + 1}º</td><td><span style=
 ${ordenados.map((l) => {
   const parcial = l.status === "Aprovado" && l.tipoAprovacao === "parcial";
   const svs = l.servicos.map((sv) => esc(sv) + (qtdTxt(l.quantidades?.[sv]) ? " (" + esc(qtdTxt(l.quantidades?.[sv])) + ")" : "") + (parcial && l.aprovados?.includes(sv) ? " ✓" : "")).join(", ");
-  return `<tr><td><b>#${esc(l.numero)}</b>${l.revisao ? "<br><small>(Revisão)</small>" : ""}</td><td>${esc(l.cliente)}</td><td>${esc(l.endereco)}</td><td>${fmtData(l.dataLevantamento)}</td><td>${svs}</td><td><span class="tag" style="${cor[l.status]}">${esc(l.status)}${l.status === "Aprovado" ? (parcial ? " parcial" : " total") : ""}</span>${l.status === "Aprovado" && l.dataAprovacao ? `<br><small>${fmtData(l.dataAprovacao)}</small>` : ""}${estaAguardando(l) ? `<br><small style="color:#af1e24"><b>Aguardando cliente</b></small>` : ""}${estaAnalise(l) && !estaAguardando(l) ? `<br><small style="color:#af1e24"><b>Em análise interna</b></small>` : ""}</td></tr>`;
+  return `<tr><td><b>#${esc(l.numero)}</b>${l.revisao ? "<br><small>(Revisão)</small>" : ""}</td><td>${esc(l.cliente)}</td><td>${esc(l.endereco)}</td><td>${fmtData(l.dataLevantamento)}</td><td>${svs}</td><td><span class="tag" style="${cor[statusEfetivo(l)]}">${esc(statusEfetivo(l))}${l.status === "Aprovado" ? (parcial ? " parcial" : " total") : ""}</span>${l.status === "Aprovado" && l.dataAprovacao ? `<br><small>${fmtData(l.dataAprovacao)}</small>` : ""}${estaAguardando(l) ? `<br><small style="color:#af1e24"><b>Aguardando cliente</b></small>` : ""}${estaAnalise(l) && !estaAguardando(l) ? `<br><small style="color:#af1e24"><b>Em análise interna</b></small>` : ""}</td></tr>`;
 }).join("")}
 </tbody></table>
 <div class="ft"><span>Perfurac Engenharia de Fundações - Fides, Honor, Labor</span><span>Relatório de ${esc(periodo)}</span></div>
@@ -1392,7 +1401,7 @@ export default function App() {
   const doMes = useMemo(() => levs.filter((l) => mesDe(l) === mes), [levs, mes]);
   const lista = useMemo(() => {
     const q = busca.trim().toLowerCase();
-    const okStatus = (l) => filtroStatus === "todos" || (filtroStatus === "prop+aprov" ? l.status === "Proposta enviada" || l.status === "Aprovado" : l.status === filtroStatus);
+    const okStatus = (l) => { const st = statusEfetivo(l); return filtroStatus === "todos" || (filtroStatus === "prop+aprov" ? st === "Proposta enviada" || st === "Aprovado" : st === filtroStatus); };
     return (buscaTodos ? levs : doMes).filter((l) => okStatus(l) && (!q || [l.numero, l.cliente, l.endereco, l.solicitante].some((v) => String(v).toLowerCase().includes(q))));
   }, [doMes, levs, busca, buscaTodos, filtroStatus]);
 
@@ -1403,7 +1412,7 @@ export default function App() {
   }, [doMes]);
   const aprov = doMes.filter((l) => l.status === "Aprovado").length;
   const reprov = doMes.filter((l) => l.status === "Reprovado").length;
-  const analise = doMes.filter((l) => l.status === "Cotada").length;
+  const analise = doMes.filter((l) => statusEfetivo(l) === "Cotada").length;
   const propostas = doMes.filter((l) => l.status === "Proposta enviada").length;
 
   const salvar = async (f) => {
@@ -1509,6 +1518,7 @@ export default function App() {
               <option value="Proposta enviada">Proposta enviada</option>
               <option value="Aprovado">Aprovado</option>
               <option value="Cotada">Cotada</option>
+              <option value="Em andamento">Em andamento</option>
               <option value="Reprovado">Reprovado</option>
             </select>
           </Campo>
