@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { initializeApp } from "firebase/app";
 import { getAnalytics, isSupported } from "firebase/analytics";
 import {
@@ -1027,15 +1027,15 @@ function Card({ l, onView, onQuant, onEdit, onDelete }) {
       }`}
     >
       <div className="absolute inset-x-0 top-0 h-1 bg-[#af1e24]" />
-      <div style={{ transform: "translateZ(26px)" }} className="flex items-start justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2.5">
+      <div style={{ transform: "translateZ(26px)" }} className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1.5">
+        <div className="flex min-w-[9rem] flex-1 items-center gap-2.5">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#2a2a2a] to-[#111111] text-base font-extrabold text-white shadow-lg ring-2 ring-[#af1e24]/40">{(l.cliente || "?").charAt(0).toUpperCase()}</span>
           <div className="min-w-0">
           <p className="text-[11px] font-bold text-[#af1e24]">Levantamento #{l.numero}{l.revisao && <span className="ml-2 inline-flex items-center gap-1 rounded bg-[#111111] px-1.5 py-0.5 text-[10px] font-bold text-white"><RefreshCw size={10} />REVISÃO</span>}</p>
           <h3 className="break-words text-base font-extrabold leading-tight text-[#111111]">{l.cliente}</h3>
           </div>
         </div>
-        <div className="flex max-w-[62%] shrink-0 flex-wrap items-center justify-end gap-1.5">
+        <div className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-1.5">
           <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold shadow-md ${badgeCls}`}>
           <Icon size={12} />{st}{l.status === "Aprovado" && (parcial ? " parcial" : " total")}{l.status === "Proposta enviada" && l.tipoProposta === "parcial" && " parcial"}
         </span>
@@ -1249,9 +1249,10 @@ function SalvandoOverlay({ estado }) {
 }
 
 /* ───────────── Animação: hélice contínua + cravação de perfil metálico ───────────── */
-function AnimacaoFundacao() {
+function AnimacaoFundacao({ largura }) {
+  if (!largura || largura < 80) return null;
   return (
-    <svg viewBox="0 0 150 96" className="fnd pointer-events-none absolute right-2 top-2 h-16 w-[100px] xl:h-24 xl:w-[150px] 2xl:top-1 2xl:h-28 2xl:w-[175px]" role="img" aria-label="Hélice contínua perfurando e martelo cravando um perfil metálico">
+    <svg viewBox="0 0 150 96" className="fnd pointer-events-none absolute right-2 top-2" style={{ width: largura, height: (largura * 96) / 150, WebkitMaskImage: "linear-gradient(to right, transparent 0, #000 16%)", maskImage: "linear-gradient(to right, transparent 0, #000 16%)" }} role="img" aria-label="Hélice contínua perfurando e martelo cravando um perfil metálico">
       <style>{`
         .fnd .descer{animation:fnd-desce 4s ease-in-out infinite alternate}
         .fnd .girar{animation:fnd-gira .6s linear infinite}
@@ -1334,6 +1335,10 @@ export default function App() {
   const [ver, setVer] = useState(null);
   const [qt, setQt] = useState(null);
   const [carregando, setCarregando] = useState(true);
+  const kpiRef = useRef(null);
+  const titRef = useRef(null);
+  const chipsRef = useRef(null);
+  const [animW, setAnimW] = useState(0);
   const [reset, setReset] = useState(() => {
     try { const q = new URLSearchParams(window.location.search); return q.get("mode") === "resetPassword" ? q.get("oobCode") : null; } catch { return null; }
   });
@@ -1357,6 +1362,24 @@ export default function App() {
       setPronto(true);
     })();
   }, []);
+
+  // Mede o título e os selos do card de totais: a animação só ocupa o espaço que sobra
+  useEffect(() => {
+    const el = kpiRef.current, tit = titRef.current, chips = chipsRef.current;
+    if (!el || !tit || !chips || typeof ResizeObserver === "undefined") return;
+    const calc = () => {
+      const W = el.offsetWidth;
+      const tituloDir = (tit.offsetParent ? tit.offsetParent.offsetLeft : 16) + tit.offsetLeft + tit.offsetWidth;
+      const selosDir = chips.offsetLeft + Math.max(0, ...Array.from(chips.children).map((c) => c.offsetLeft + c.offsetWidth));
+      let w = Math.min(168, W - 8 - (tituloDir + 12));
+      if (W - 8 - w < selosDir && (w * 96) / 150 + 8 > 76) w = Math.min(w, 108);
+      setAnimW(w >= 70 ? Math.round(w) : 0);
+    };
+    const ro = new ResizeObserver(calc);
+    ro.observe(el); ro.observe(tit); ro.observe(chips);
+    calc();
+    return () => ro.disconnect();
+  }, [user, pronto, reset, mes, carregando]);
 
   // Registra cada entrada no sistema (login novo ou sessão salva reaberta) uma vez por aba
   useEffect(() => {
@@ -1502,7 +1525,7 @@ export default function App() {
 
         <div className="flex flex-wrap items-end gap-3">
           <Campo label="Mês">
-            <select disabled={buscaTodos} className={inputCls + " min-w-[160px] bg-white disabled:opacity-50"} value={mes.slice(5, 7)} onChange={(e) => setMes(mes.slice(0, 4) + "-" + e.target.value)}>
+            <select disabled={buscaTodos} className={inputCls + " min-w-[130px] bg-white disabled:opacity-50"} value={mes.slice(5, 7)} onChange={(e) => setMes(mes.slice(0, 4) + "-" + e.target.value)}>
               {MESES.map((n, i) => { const v = String(i + 1).padStart(2, "0"); return <option key={v} value={v}>{n}</option>; })}
             </select>
           </Campo>
@@ -1512,7 +1535,7 @@ export default function App() {
             </select>
           </Campo>
           <Campo label="Status">
-            <select className={inputCls + " min-w-[170px] bg-white"} value={filtroStatus} onChange={(e) => setFiltroStatus(e.target.value)}>
+            <select className={inputCls + " min-w-[150px] bg-white"} value={filtroStatus} onChange={(e) => setFiltroStatus(e.target.value)}>
               <option value="todos">Todos os status</option>
               <option value="prop+aprov">Proposta enviada + Aprovado</option>
               <option value="Proposta enviada">Proposta enviada</option>
@@ -1522,7 +1545,7 @@ export default function App() {
               <option value="Reprovado">Reprovado</option>
             </select>
           </Campo>
-          <div className="relative min-w-[220px] flex-1">
+          <div className="relative min-w-[140px] flex-1">
             <Search size={16} className="absolute left-3.5 top-3.5 text-gray-400" />
             <input className={inputCls + " bg-white pl-10 shadow-sm"} placeholder="Buscar por número, cliente ou endereço" value={busca} onChange={(e) => setBusca(e.target.value)} />
           </div>
@@ -1532,12 +1555,12 @@ export default function App() {
         </div>
 
         <section className={`grid gap-4 lg:grid-cols-3 ${carregando ? "animate-pulse" : ""}`}>
-          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#111111] to-[#2a2a2a] p-4 text-white shadow-[0_20px_40px_-18px_rgba(17,17,17,.7)]">
+          <div ref={kpiRef} className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#111111] to-[#2a2a2a] p-4 text-white shadow-[0_20px_40px_-18px_rgba(17,17,17,.7)]">
             <div className="absolute -right-10 -top-10 h-40 w-40 rounded-full bg-[#af1e24]/50 blur-3xl" />
-            <AnimacaoFundacao />
-            <p className="relative flex items-center gap-2 text-sm text-gray-300"><FileText size={16} />Levantamentos em {MESES[Number(mes.slice(5, 7)) - 1]}/{mes.slice(0, 4)}</p>
+            <AnimacaoFundacao largura={animW} />
+            <p className="relative flex items-center gap-2 text-sm text-gray-300"><FileText size={16} /><span ref={titRef}>Levantamentos em {MESES[Number(mes.slice(5, 7)) - 1]}/{mes.slice(0, 4)}</span></p>
             <p className="relative text-4xl font-extrabold leading-none text-white">{carregando ? "–" : doMes.length}</p>
-            <div className="relative mt-2 flex flex-wrap gap-1.5 whitespace-nowrap text-[11px] font-semibold leading-4 xl:flex-nowrap">
+            <div ref={chipsRef} className="relative mt-2 flex flex-wrap gap-1.5 whitespace-nowrap text-[11px] font-semibold leading-4 xl:flex-nowrap">
               <span className="rounded-full bg-green-600 px-2 py-1 text-white shadow-lg shadow-green-600/30">{aprov} aprovados</span>
               <span className="rounded-full bg-[#af1e24] px-2 py-1 text-white shadow-lg shadow-[#af1e24]/30">{reprov} reprovados</span>
               <span className="rounded-full bg-amber-400 px-2 py-1 text-[#111111]">{analise} cotadas</span>
@@ -1573,11 +1596,11 @@ export default function App() {
         <div className="cards-scroll -mx-2 px-2 pb-6 pt-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
         {(buscaTodos || filtroStatus !== "todos") && !carregando && <p className="mb-3 text-xs font-semibold text-gray-500">{buscaTodos ? "Todos os meses e anos" : "Mês selecionado"}{filtroStatus !== "todos" ? ` · Status: ${filtroStatus === "prop+aprov" ? "Proposta enviada + Aprovado" : filtroStatus}` : ""}: {lista.length} {lista.length === 1 ? "resultado" : "resultados"}.</p>}
         {carregando ? (
-          <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 min-[2000px]:grid-cols-5" aria-busy="true" aria-label="Carregando levantamentos">
+          <section className="grid gap-4 grid-cols-[repeat(auto-fill,minmax(min(100%,400px),1fr))]" aria-busy="true" aria-label="Carregando levantamentos">
             {Array.from({ length: 8 }, (_, i) => <CardSkeleton key={i} />)}
           </section>
         ) : lista.length ? (
-          <section className="grid gap-4 [perspective:1400px] md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 min-[2000px]:grid-cols-5">
+          <section className="grid gap-4 [perspective:1400px] grid-cols-[repeat(auto-fill,minmax(min(100%,400px),1fr))]">
             {lista.map((l) => <Card key={l.id} l={l} onView={setVer} onQuant={setQt} onEdit={setForm} onDelete={setExcluir} />)}
           </section>
         ) : (
